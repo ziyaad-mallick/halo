@@ -22,6 +22,7 @@
 #include "services.h"
 #include "theme.h"
 #include "tokens.h"
+#include "liquid.h"
 
 // Interop interfaces missing from the MinGW SDK headers (same layouts as halo.cpp).
 struct ICompositorDesktopInterop : IUnknown {
@@ -2035,7 +2036,7 @@ void ControlCenter::Impl::BuildVisuals() {
     glass.RelativeSizeAdjustment({1, 1});
     // The host backdrop already comes blurred by DWM; another Gaussian pass on top cost dropped frames
     // whenever the panel moved (measured with tools/framegaps.cpp) for a barely softer look.
-    glass.Brush(comp.CreateHostBackdropBrush());
+    glass.Brush(liquid::Backdrop(comp));
     inner.Children().InsertAtTop(glass);
 
     auto tint = comp.CreateSpriteVisual();
@@ -2055,6 +2056,7 @@ void ControlCenter::Impl::BuildVisuals() {
         noise.Brush(noiseBrush);
         inner.Children().InsertAtTop(noise);
     } catch (...) {}
+    if (auto lq = liquid::Layer(comp, gdev, kRadius * s, s)) inner.Children().InsertAtTop(lq);
 
     surf = gdev.CreateDrawingSurface({wPx, MaxPx()}, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
                                      winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);

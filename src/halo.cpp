@@ -38,6 +38,7 @@
 #include "theme.h"
 #include "dock.h"
 #include "effects.h"
+#include "liquid.h"
 #include "icons.h"
 #include "intellihide.h"
 #include "launcher.h"
@@ -674,7 +675,7 @@ wuc::ContainerVisual Halo::BuildPill(int noiseHeight, float radius, halo::settin
 
     auto glass = m_comp.CreateSpriteVisual();
     glass.RelativeSizeAdjustment({1, 1});
-    glass.Brush(m_comp.CreateHostBackdropBrush());  // already blurred by DWM (see control_center.cpp)
+    glass.Brush(halo::liquid::Backdrop(m_comp));  // already blurred by DWM (see control_center.cpp)
     pill.Children().InsertAtTop(glass);
 
     auto tint = m_comp.CreateSpriteVisual();
@@ -692,6 +693,8 @@ wuc::ContainerVisual Halo::BuildPill(int noiseHeight, float radius, halo::settin
 
     // The rim is a stroke inset by half its width, so it stays inside the clip.
     const float t = m_scale.f(1);
+    if (auto liquid = halo::liquid::Layer(m_comp, m_gdev, radius > 0 ? radius : m_metrics.cornerRadius, t))
+        pill.Children().InsertAtTop(liquid);
     const float r = (radius > 0 ? radius : m_metrics.cornerRadius) - t / 2;
     auto rimShape = m_comp.CreateRoundedRectangleGeometry();
     const bool hasEdge = halo::theme::P().edge.a != 0;

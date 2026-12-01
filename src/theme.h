@@ -115,7 +115,7 @@ inline void Refresh() {
         p.accent = {((cfg.accent >> 16) & 0xFF) / 255.0f, ((cfg.accent >> 8) & 0xFF) / 255.0f, (cfg.accent & 0xFF) / 255.0f, 1.0f};
     // Contrast: 0 soft (flat tiles, no edge: the original look), 1 clear (default: firmer tiles with a hairline edge,
     // so boxes read over a bright window), 2 high (stronger fills, edges, separators and secondary text).
-    const int k = std::clamp(cfg.contrast, 0, 2), g = std::clamp(cfg.glass, 0, 2);
+    const int k = std::clamp(cfg.contrast, 0, 2), g = std::clamp(cfg.glass, 0, 3);
     constexpr float kFillDark[] = {0.065f, 0.09f, 0.14f}, kFillLight[] = {0.72f, 0.80f, 0.92f}, kEdge[] = {0.0f, 0.09f, 0.20f};
     if (dark) {
         p.fill.a = kFillDark[k];
@@ -135,10 +135,12 @@ inline void Refresh() {
         p.edge.a = std::max<uint8_t>(p.edge.a, 0x40);
     }
     // Glass: 0 clear (more of the desktop shows through, a brighter rim), 1 frosted (as designed), 2 solid (nearly
-    // opaque and grain-free: the most legible, and the calmest over busy wallpapers).
-    constexpr float kTint[] = {0.82f, 1.0f, 1.25f};
+    // opaque and grain-free: the most legible, and the calmest over busy wallpapers), 3 liquid (the thinnest frost
+    // over a more saturated backdrop, with a lit bezel and rim from liquid.h, which replace the gradient rim).
+    constexpr float kTint[] = {0.82f, 1.0f, 1.25f, 0.62f};
     p.tint.a = static_cast<uint8_t>(std::min(0xF4L, std::lround(p.tint.a * kTint[g])));
     if (g == 0) p.rimTop.a = static_cast<uint8_t>(std::min(255L, std::lround(p.rimTop.a * 1.4)));
+    if (g == 3) p.rimTop.a = p.rimMid.a = p.rimLow.a = p.rimBottom.a = 0;
     if (g == 2) p.noise = 0;
     detail::Cur() = p;
     detail::g_dark = dark;

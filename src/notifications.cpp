@@ -33,6 +33,7 @@
 #include "services.h"
 #include "theme.h"
 #include "tokens.h"
+#include "liquid.h"
 
 #ifndef HALO_COMPOSITION_INTEROP_DEFINED
 #define HALO_COMPOSITION_INTEROP_DEFINED
@@ -994,7 +995,7 @@ void NotificationCenter::Impl::CreateCard(Card& c, bool backgroundOnly) {
     glass.RelativeSizeAdjustment({1, 1});
     // The host backdrop already comes blurred by DWM; another Gaussian pass on top cost dropped frames
     // whenever the panel moved (measured with tools/framegaps.cpp) for a barely softer look.
-    glass.Brush(comp.CreateHostBackdropBrush());
+    glass.Brush(liquid::Backdrop(comp));
     c.vis.Children().InsertAtTop(glass);
 
     auto tint = comp.CreateSpriteVisual();
@@ -1012,6 +1013,7 @@ void NotificationCenter::Impl::CreateCard(Card& c, bool backgroundOnly) {
         n.Brush(noise);
         c.vis.Children().InsertAtTop(n);
     }
+    if (auto lq = liquid::Layer(comp, gdev, rad, s)) c.vis.Children().InsertAtTop(lq);
 
     // The 1 px gradient rim, then (on light glass) the hairline that separates it from a light wallpaper.
     const float t = ui::kHair * s;

@@ -15,7 +15,7 @@ const std::vector<Key>& Schema() {
         {"general", "halo2", Type::Bool, "off"},
         {"general", "developer_mode", Type::Bool, "off"},
         {"general", "contrast", Type::Int, "1", 0, 2},  // 0 soft, 1 clear, 2 high
-        {"general", "glass", Type::Int, "1", 0, 2},     // 0 clear, 1 frosted, 2 solid
+        {"general", "glass", Type::Int, "1", 0, 3},     // 0 clear, 1 frosted, 2 solid, 3 liquid
 
         {"taskbar", "effect", Type::Effect, "rise"},
         {"taskbar", "speed", Type::Int, "100", 50, 200},
