@@ -213,7 +213,7 @@ struct Material {
         backdrop = Backdrop(comp);
         if (On()) {
             try {
-                bezelSrc = Graded(comp, 1.7f, dark ? 1.35f : 1.12f, dark ? 0.03f : 0.05f);
+                bezelSrc = Graded(comp, 1.85f, dark ? 1.42f : 1.15f, dark ? 0.045f : 0.06f);
             } catch (...) {
                 bezelSrc = nullptr;
             }
@@ -241,10 +241,10 @@ struct Material {
             try {
                 pair.specRim = RingBrush(comp, gdev, effRad, glow, maxHalf, [&](float d, float nx, float ny) {
                     const float dot = nx * lx + ny * ly;
-                    const float lit = 0.24f + 0.76f * std::pow(std::max(0.0f, dot), 1.6f) + 0.5f * std::pow(std::max(0.0f, -dot), 2.0f);
+                    const float lit = 0.34f + 0.66f * std::pow(std::max(0.0f, dot), 1.5f) + 0.56f * std::pow(std::max(0.0f, -dot), 1.8f);
                     const float line = d < edge ? 1.0f : std::max(0.0f, 1 - (d - edge));
                     const float g = std::max(0.0f, 1 - d / glow);
-                    return lit * (line * (dark ? 0.66f : 0.9f) + g * g * 0.10f);
+                    return lit * (line * (dark ? 0.78f : 0.94f) + g * g * 0.12f);
                 });
             } catch (...) {}
             it = rings.emplace(key, std::move(pair)).first;

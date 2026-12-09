@@ -51,19 +51,20 @@ constexpr float kFileIcon = 16;   // a file's icon in a row
 constexpr float kAppIcon = 44;    // an app's icon in the grid
 constexpr float kWidgetH = 72;    // a widget card on Start
 
-// Tahoe Control Center: a 4-column module grid with macOS 26 proportions (gap ~0.2 x module).
-constexpr float kCcGap = 16, kCcGapDense = 8;
-constexpr float kCcRow = 78, kCcRowDense = 52;          // module height; square with the column when not dense ((360-3*16)/4 = 78)
-constexpr float kCcOrb = 46, kCcOrbDense = 34;          // a pill's round toggle (0.6 x module)
-constexpr float kCcTileRadius = 28, kCcTileRadiusDense = 20;  // media 2x2, sliders, menus (0.36 x module)
-constexpr float kCcSliderH = 78, kCcSliderHDense = 52;
-constexpr float kCcTopH = 40, kCcTopHDense = 34;        // clock capsule + Lock / Settings / Power circles
-constexpr float kCcSysGap = 8;
-constexpr float kCcTrackH = 6, kCcTrackDragH = 10;
-constexpr float kCcMenuHeadH = 52, kCcMenuHeadHDense = 44;
-constexpr float kCcMenuRowH = 40, kCcMenuRowHDense = 34;
-constexpr float kCcPowerH = 48, kCcPowerHDense = 40;
-constexpr float kSliderThumbDragW = 30, kSliderThumbDragH = 18;  // the glass lens shown only while dragging
+// Tahoe Control Center: compact 4-column module grid (<= 50% of 960 px screen, 4*56 + 3*10 = 254 px width).
+constexpr float kCcW = 254;
+constexpr float kCcGap = 10, kCcGapDense = 8;
+constexpr float kCcRow = 56, kCcRowDense = 50;
+constexpr float kCcOrb = 34, kCcOrbDense = 30;
+constexpr float kCcTileRadius = 20, kCcTileRadiusDense = 18;
+constexpr float kCcSliderH = 48, kCcSliderHDense = 44;
+constexpr float kCcTopH = 32, kCcTopHDense = 30;
+constexpr float kCcSysGap = 6;
+constexpr float kCcTrackH = 5, kCcTrackDragH = 8;
+constexpr float kCcMenuHeadH = 44, kCcMenuHeadHDense = 40;
+constexpr float kCcMenuRowH = 36, kCcMenuRowHDense = 32;
+constexpr float kCcPowerH = 40, kCcPowerHDense = 36;
+constexpr float kSliderThumbDragW = 24, kSliderThumbDragH = 14;  // the glass lens shown only while dragging
 
 // Notification Center: compact floating cards, a quiet heading, then a calendar widget.
 constexpr float kNotificationWidth = kPanelW, kNotificationEdge = kS4;
