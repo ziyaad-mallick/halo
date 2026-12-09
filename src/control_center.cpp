@@ -53,14 +53,13 @@ using D2D1::ColorF;
 namespace halo {
 namespace {
 
-// Geometry, all from tokens.h: 360 px column width, floating liquid-glass islands separated by transparent
-// desktop gaps (kIslandGap). The window keeps motion::kPad of empty margin on every side so shadows and
-// springs never clip; everything below is in panel coordinates (logical px).
+// Geometry, all from tokens.h: 360 px 4-column module grid with Tahoe proportions (gap = 16 px).
+// The window keeps motion::kPad of empty margin on every side so shadows and springs never clip;
+// everything below is in panel coordinates (logical px).
 constexpr float kW = ui::kPanelW;
 constexpr float kTitleLine = ui::kS4 + ui::kS1, kCaptionLine = ui::kS4;
 constexpr float kMaxH = 900, kMargin = ui::kS2;
-// Non-dense home height of the Tahoe floating-island stack.
-constexpr float kHomeH = ui::kClockH + ui::kIslandGap + (2 * ui::kHeroPillH + ui::kIslandGap) + ui::kIslandGap + ui::kUtilH + ui::kIslandGap + 2 * (ui::kSliderIslandH + ui::kIslandGap) + ui::kFooterH;
+constexpr float kHomeH = ui::kCcTopH + ui::kCcGap + (2 * ui::kCcRow + ui::kCcGap) + ui::kCcGap + (3 * ui::kCcRow + 2 * ui::kCcGap) + ui::kCcGap + 2 * ui::kCcSliderH + ui::kCcGap;
 
 constexpr UINT kMsgAudio = WM_APP + 1, kMsgMic = WM_APP + 2, kMsgRadios = WM_APP + 3, kMsgBright = WM_APP + 4,
                kMsgMedia = WM_APP + 5, kMsgWifi = WM_APP + 6, kMsgBt = WM_APP + 7, kMsgLate = WM_APP + 8,
@@ -68,7 +67,7 @@ constexpr UINT kMsgAudio = WM_APP + 1, kMsgMic = WM_APP + 2, kMsgRadios = WM_APP
 constexpr UINT_PTR kTimerClose = 1, kTimerChord = 2, kTimerClock = 3, kTimerLeave = 4, kTimerSettle = 5;
 constexpr UINT kSettleMs = 240;
 constexpr UINT kLeaveTickMs = 50, kLeaveMs = 200;
-constexpr float kLeaveSlack = 18, kPulseFrom = 0.9f, kPulseTo = 1.5f, kSliderStep = 0.05f;
+constexpr float kLeaveSlack = 18, kSliderStep = 0.05f;
 constexpr float kIslandShadowBlur = 12.0f, kIslandShadowY = 4.0f;  // fits inside motion::kPad (16 px)
 constexpr wchar_t kPanelClass[] = L"HaloControlCenter", kHotClass[] = L"HaloControlCenterTimers";
 
@@ -86,15 +85,22 @@ bool IsIsland(Id id) {
         case Id::WifiPill:
         case Id::BtPill:
         case Id::MediaTile:
-        case Id::UtilityTile:
         case Id::DisplayTile:
         case Id::SoundTile:
         case Id::DeviceListTile:
-        case Id::Battery:
+        case Id::PowerTile:
         case Id::Lock:
         case Id::Settings:
         case Id::Power:
-        case Id::PowerTile:
+        case Id::Battery:
+        case Id::Dark:
+        case Id::Night:
+        case Id::Dnd:
+        case Id::Mic:
+        case Id::Hotspot:
+        case Id::Airplane:
+        case Id::Snip:
+        case Id::Cast:
             return true;
         default:
             return false;
@@ -104,7 +110,7 @@ bool IsIsland(Id id) {
 // Passive items hold an island surface or container; pointer and keyboard focus skip them.
 bool Passive(Id id) {
     return id == Id::WifiPill || id == Id::BtPill || id == Id::DisplayTile || id == Id::SoundTile ||
-           id == Id::MediaTile || id == Id::UtilityTile || id == Id::PowerTile || id == Id::DeviceListTile;
+           id == Id::MediaTile || id == Id::PowerTile || id == Id::DeviceListTile;
 }
 enum class Expand { None, Wifi, Bluetooth };
 
@@ -197,7 +203,7 @@ struct ControlCenter::Impl {
     RECT mon{}, rect{};
     float height = 0;
     wuc::Desktop::DesktopWindowTarget target{nullptr};
-    wuc::ContainerVisual root{nullptr}, pill{nullptr}, islandsLayer{nullptr}, fx{nullptr};
+    wuc::ContainerVisual root{nullptr}, pill{nullptr}, islandsLayer{nullptr};
     wuc::ShapeVisual hv{nullptr};
     wuc::CompositionDrawingSurface surf{nullptr};
     wuc::CompositionSurfaceBrush sharedSurfBrush{nullptr};
@@ -207,6 +213,7 @@ struct ControlCenter::Impl {
     bool hvShown = false;
     float shownPx = 0;
     liquid::Material liquidMat;
+    Id pressedIsland = Id::None;
 
     struct IslandVis {
         wuc::ContainerVisual outer{nullptr}, inner{nullptr}, lq{nullptr};
@@ -219,14 +226,9 @@ struct ControlCenter::Impl {
 
     // Kept across opens: the DirectWrite factory and formats, and the grain texture.
     winrt::com_ptr<IDWriteFactory> dw;
-    winrt::com_ptr<IDWriteTextFormat> fTime, fDate, fTitle, fSub, fSubR, fBatt, fIcon, fIconS, fIconL, fCap, fBtn, fLabel, fMicro, fMediaTitle;
+    winrt::com_ptr<IDWriteTextFormat> fTime, fDate, fTitle, fSub, fSubR, fIcon, fIconS, fIconOrb, fIconL, fCap, fBtn, fLabel, fRow, fMenuTitle;
     wuc::CompositionBrush noiseBrush{nullptr};
     int noiseW = 0;
-
-    // Cached blurred/saturated 32x32 ambient cover-art wash for the 2x2 Now Playing card.
-    std::wstring washSource, washTitle, washArtist;
-    int washSize = 0;
-    std::vector<uint32_t> washPx;
 
     // ---- state ----
     svc::AudioEndpoint speaker, mic;
@@ -295,7 +297,7 @@ struct ControlCenter::Impl {
     void Render();
     void Paint(ID2D1DeviceContext* dc, float tx, float ty, Item const* only, Item const* skip, D2D1_RECT_F const* region = nullptr);
     void RepaintRegion(D2D1_RECT_F r);
-    void EnsureMediaWash(svc::MediaState const& ms);
+    Id IslandFor(Id id) const;
     void PressFeedback(Item const* it);
     bool Enabled(Item const& it) const;
     void MoveFocus(int step);
@@ -310,7 +312,6 @@ struct ControlCenter::Impl {
     void SyncIslands(bool animate, float oldPx);
     void StaggerEntrance();
     wuc::CompositionBrush NoiseBrush(int w, int h);
-    void Pulse(Item const& it);
     void SetHover(Item const* it);
     void Click(Item const& it);
     void ScrollDetails(int rows);
@@ -591,12 +592,21 @@ void ControlCenter::Impl::Open(bool pointer) {
             demoMedia.playing = demoMedia.canPrev = demoMedia.canNext = true;
             demoMedia.title = L"Nightcall";
             demoMedia.artist = L"Kavinsky";
-            demoMedia.artSize = 48;
-            for (int y = 0; y < 48; ++y)
-                for (int x = 0; x < 48; ++x) {
-                    const float t = (x + y) / 94.0f;
-                    auto ch = [&](float a, float b) { return static_cast<uint32_t>(a + (b - a) * t); };
-                    demoMedia.art.push_back(0xFF000000 | ch(0xC4, 0x40) << 16 | ch(0x55, 0x26) << 8 | ch(0x3A, 0x4F));
+            demoMedia.artSize = 192;
+            constexpr int N = 192;
+            demoMedia.art.reserve(N * N);
+            for (int y = 0; y < N; ++y)
+                for (int x = 0; x < N; ++x) {
+                    const float u = x / 191.0f, v = y / 191.0f;
+                    const float d = std::clamp(0.65f * u + 0.35f * (1.0f - v), 0.0f, 1.0f);
+                    const float dx = u - 0.56f, dy = v - 0.44f, rad = std::sqrt(dx * dx + dy * dy);
+                    const float glow = std::exp(-rad * rad * 9.0f);
+                    const float ring = (rad > 0.19f && rad < 0.22f) ? 0.25f : 0.0f;
+                    const float r = std::clamp(0.18f + 0.68f * d + 0.30f * glow + ring, 0.0f, 1.0f);
+                    const float g = std::clamp(0.12f + 0.22f * d + 0.42f * glow + ring * 0.6f, 0.0f, 1.0f);
+                    const float b = std::clamp(0.38f + 0.12f * (1.0f - d) + 0.28f * glow, 0.0f, 1.0f);
+                    auto ch = [](float c) { return static_cast<uint32_t>(std::lround(c * 255.0f)); };
+                    demoMedia.art.push_back(0xFF000000u | (ch(r) << 16) | (ch(g) << 8) | ch(b));
                 }
         }
         if (hwnd && (builtScale != s || stale)) Teardown();
@@ -695,6 +705,7 @@ void ControlCenter::Impl::Park() {
     powerOpen = false;
     expand = Expand::None;
     hover = pressed = {};
+    pressedIsland = Id::None;
     tracking = false;
     if (hv) { hv.StopAnimation(L"Opacity"); hv.Opacity(0); }
     if (hvBrush) hvBrush.Color(Col(theme::P().fillHover));
@@ -705,6 +716,8 @@ void ControlCenter::Impl::Park() {
         if (iv.outer) {
             iv.outer.StopAnimation(L"Opacity");
             iv.outer.StopAnimation(L"Offset");
+            iv.outer.StopAnimation(L"Scale");
+            iv.outer.Scale({1.0f, 1.0f, 1.0f});
             iv.outer.Opacity(1.0f);
         }
     }
@@ -738,42 +751,14 @@ void ControlCenter::Impl::Teardown() {
     shownPx = 0;
     islands.clear();
     liquidMat.Reset();
+    pressedIsland = Id::None;
     sharedSurfBrush = nullptr;
     glassTintBrush = rimGradientBrush = edgeBrush = nullptr;
     surf = nullptr; islandsLayer = nullptr; hv = nullptr; hvGeo = nullptr;
-    hvBrush = nullptr; pill = nullptr; fx = nullptr; root = nullptr; target = nullptr;
+    hvBrush = nullptr; pill = nullptr; root = nullptr; target = nullptr;
     items.clear();
     rect = {};
     if (wasOpen && api->onHidden) api->onHidden();
-}
-
-void ControlCenter::Impl::Pulse(Item const& it) {
-    if (!fx || settings::Get().reduceMotion) return;
-    fx.Children().RemoveAll();
-    float rad = std::min(it.r.right - it.r.left, it.r.bottom - it.r.top) / 2 - ui::kFocusRing;
-    if ((it.id >= Id::Airplane && it.id <= Id::Dnd) || it.id == Id::Snip || it.id == Id::Cast || it.id == Id::Mic) {
-        rad = ui::kMiniOrb / 2;
-    }
-    auto geo = comp.CreateEllipseGeometry();
-    geo.Radius({rad * s, rad * s});
-    auto shape = comp.CreateSpriteShape(geo);
-    shape.StrokeBrush(comp.CreateColorBrush(Col(theme::A(kAccent, 0.75f))));
-    shape.StrokeThickness(ui::kFocusRing * s);
-    auto v = comp.CreateShapeVisual();
-    v.Size({1, 1});
-    v.Offset({(it.r.left + it.r.right) / 2 * s, (it.r.top + it.r.bottom) / 2 * s, 0});
-    v.Shapes().Append(shape);
-    fx.Children().InsertAtTop(v);
-    auto sc = comp.CreateVector3KeyFrameAnimation();
-    sc.InsertKeyFrame(0.0f, {kPulseFrom, kPulseFrom, 1.0f});
-    sc.InsertKeyFrame(1.0f, {kPulseTo, kPulseTo, 1.0f}, comp.CreateCubicBezierEasingFunction({0.2f, 0.8f}, {0.3f, 1.0f}));
-    sc.Duration(Fast(ui::kPulseMs));
-    v.StartAnimation(L"Scale", sc);
-    auto op = comp.CreateScalarKeyFrameAnimation();
-    op.InsertKeyFrame(0.0f, 1.0f);
-    op.InsertKeyFrame(1.0f, 0.0f);
-    op.Duration(Fast(ui::kPulseMs));
-    v.StartAnimation(L"Opacity", op);
 }
 
 void ControlCenter::Impl::SetHover(Item const* it) {
@@ -814,10 +799,60 @@ void ControlCenter::Impl::SetHover(Item const* it) {
     hv.StartAnimation(L"Opacity", a);
 }
 
+Id ControlCenter::Impl::IslandFor(Id id) const {
+    if (expand == Expand::None) {
+        if (id == Id::Wifi || id == Id::WifiText) return Id::WifiPill;
+        if (id == Id::Bluetooth || id == Id::BtText) return Id::BtPill;
+    }
+    switch (id) {
+        case Id::Clock: case Id::Lock: case Id::Settings: case Id::Power:
+        case Id::Battery: case Id::Dark: case Id::Night: case Id::Dnd:
+        case Id::Mic: case Id::Hotspot: case Id::Airplane: case Id::Snip: case Id::Cast:
+            return id;
+        default:
+            return Id::None;
+    }
+}
+
 void ControlCenter::Impl::PressFeedback(Item const* it) {
     if (!hv || !hvBrush) return;
     const auto& p = theme::P();
-    if (!it) { hvBrush.Color(Col(p.fillHover)); return; }
+    if (!it) {
+        hvBrush.Color(Col(p.fillHover));
+        if (pressedIsland != Id::None) {
+            const Id relId = std::exchange(pressedIsland, Id::None);
+            if (auto found = islands.find(relId); found != islands.end() && found->second.outer) {
+                auto& iv = found->second;
+                if (settings::Get().reduceMotion || cfg().effect == settings::Effect::None) {
+                    iv.outer.StopAnimation(L"Scale");
+                    iv.outer.Scale({1.0f, 1.0f, 1.0f});
+                } else {
+                    iv.outer.CenterPoint({iv.w / 2, iv.h / 2, 0});
+                    auto sp = comp.CreateSpringVector3Animation();
+                    sp.FinalValue(winrt::Windows::Foundation::IReference<wfn::float3>({1.0f, 1.0f, 1.0f}));
+                    sp.DampingRatio(0.55f);
+                    sp.Period(Fast(50));
+                    iv.outer.StartAnimation(L"Scale", sp);
+                }
+            }
+        }
+        return;
+    }
+    if (const Id isId = IslandFor(it->id); isId != Id::None) {
+        SetHover(nullptr);
+        if (auto found = islands.find(isId); found != islands.end() && found->second.outer) {
+            pressedIsland = isId;
+            auto& iv = found->second;
+            if (!settings::Get().reduceMotion && cfg().effect != settings::Effect::None) {
+                iv.outer.CenterPoint({iv.w / 2, iv.h / 2, 0});
+                auto sc = comp.CreateVector3KeyFrameAnimation();
+                sc.InsertKeyFrame(1.0f, {0.95f, 0.95f, 1.0f}, comp.CreateCubicBezierEasingFunction({0.2f, 0.0f}, {0.0f, 1.0f}));
+                sc.Duration(Fast(80));
+                iv.outer.StartAnimation(L"Scale", sc);
+            }
+        }
+        return;
+    }
     hvBrush.Color(Col(p.fillPress));
     SetHover(it);
     hv.StopAnimation(L"Opacity");
@@ -1031,13 +1066,11 @@ void ControlCenter::Impl::Click(Item const& it) {
             if (!radios.HasWifi()) return;
             wifiOn = !wifiOn;
             radios.SetWifi(wifiOn);
-            Pulse(it);
             break;
         case Id::Bluetooth:
             if (!radios.HasBluetooth()) return;
             btOn = !btOn;
             radios.SetBluetooth(btOn);
-            Pulse(it);
             break;
         case Id::Airplane:
             if (!radios.HasWifi() && !radios.HasBluetooth()) return;
@@ -1053,12 +1086,10 @@ void ControlCenter::Impl::Click(Item const& it) {
                 if (radios.HasWifi()) radios.SetWifi(wifiOn);
                 if (radios.HasBluetooth()) radios.SetBluetooth(btOn);
             }
-            Pulse(it);
             break;
         case Id::Hotspot:
             if (!hotspotAvail) return;
             hotspotOn = !hotspotOn;
-            Pulse(it);
             Render();
             SetHotspotAsync(hotspotOn);
             break;
@@ -1109,19 +1140,16 @@ void ControlCenter::Impl::Click(Item const& it) {
         case Id::Dnd:
             dnd = !dnd;
             svc::SetDnd(dnd);
-            Pulse(it);
             break;
         case Id::Dark:
             dark = !dark;
             svc::SetDarkMode(dark);
             if (!svc::DryRun()) dark = svc::ReadDarkMode();
-            Pulse(it);
             break;
         case Id::Night:
             night = !night;
             svc::SetNightLight(night);
             if (!svc::DryRun()) night = svc::ReadNightLight();
-            Pulse(it);
             break;
         case Id::Snip: LaunchAfterClose(L"ms-screenclip:"); return;
         case Id::Cast: LaunchAfterClose(L"ms-settings-connectabledevices:devicediscovery"); return;
@@ -1146,7 +1174,6 @@ void ControlCenter::Impl::Click(Item const& it) {
             if (!mic.Available()) return;
             micMuted = !micMuted;
             mic.SetMute(micMuted);
-            Pulse(it);
             break;
         case Id::OutRow:
             expand = Expand::None;
@@ -1205,8 +1232,7 @@ void ControlCenter::Impl::ScrollDetails(int rows) {
 void ControlCenter::Impl::DragTo(float x) {
     for (auto const& it : items) {
         if (it.id != drag) continue;
-        const float h = ui::kSliderThumbH;
-        float f = std::clamp((x - it.r.left - h / 2) / std::max(1.0f, it.r.right - it.r.left - h), 0.0f, 1.0f);
+        const float f = std::clamp((x - it.r.left) / std::max(1.0f, it.r.right - it.r.left), 0.0f, 1.0f);
         if (drag == Id::Vol) {
             volume = f;
             speaker.SetVolume(f);
@@ -1245,168 +1271,193 @@ float ControlCenter::Impl::TextWidth(std::wstring const& t, IDWriteTextFormat* f
 void ControlCenter::Impl::Layout() {
     using namespace ui;
     items.clear();
-    const float kPowH = kRoundAction + kS2;
-    const bool dense = Dense() || kHomeH + (powerOpen ? kPowH + kIslandGap : 0.0f) > MaxH();
-    const float gap = dense ? kIslandGapDense : kIslandGap;
-    const float clockH = dense ? kClockHDense : kClockH;
-    const float pillH = dense ? kHeroPillHDense : kHeroPillH;
-    const float heroH = 2 * pillH + gap;
-    const float utilH = dense ? kUtilHDense : kUtilH;
-    const float sliderH = dense ? kSliderIslandHDense : kSliderIslandH;
-    const float footerH = dense ? kFooterHDense : kFooterH;
-    const float powerH = dense ? kRoundAction : kPowH;
+    const bool dense = Dense() || kHomeH > MaxH();
+    const float g = dense ? kCcGapDense : kCcGap;
+    const float row = dense ? kCcRowDense : kCcRow;
+    const float orb = dense ? kCcOrbDense : kCcOrb;
+    const float rad = dense ? kCcTileRadiusDense : kCcTileRadius;
+    const float sliderH = dense ? kCcSliderHDense : kCcSliderH;
+    const float topH = dense ? kCcTopHDense : kCcTopH;
+    const float headH = dense ? kCcMenuHeadHDense : kCcMenuHeadH;
+    const float menuRowH = dense ? kCcMenuRowHDense : kCcMenuRowH;
+    const float powerH = dense ? kCcPowerHDense : kCcPowerH;
     const float x0 = 0, x1 = kW;
+    auto add = [&](Id id, D2D1_RECT_F r, int arg = 0, float cr = kRadiusHover) { items.push_back({id, r, arg, cr}); };
+
+    // Dedicated full menu page for Wi-Fi or Bluetooth.
+    if (expand != Expand::None) {
+        const float statusH = 22.0f, padB = 10.0f;
+        const size_t total = expand == Expand::Wifi ? wifiRows.size() : btRows.size();
+        const size_t maxCap = static_cast<size_t>(std::max(1.0f, std::floor((MaxH() - headH - statusH - padB) / menuRowH)));
+        const size_t cap = std::min(maxCap, listCap);
+        listVisible = std::min(total, cap);
+        listOffset = std::min(listOffset, total - listVisible);
+        const size_t shownRows = std::max<size_t>(1, listVisible);
+        const float tileH = std::min(MaxH(), headH + statusH + shownRows * menuRowH + padB);
+        add(Id::DeviceListTile, {x0, 0, x1, tileH}, 0, rad);
+        add(Id::Back, {x0 + 8.0f, 8.0f, 158.0f, headH - 8.0f}, 0, (headH - 16.0f) / 2);
+        const float swW = 44.0f, swH = 26.0f, actD = 32.0f;
+        const float swRight = x1 - 16.0f, swLeft = swRight - swW;
+        const float cyH = headH / 2;
+        add(expand == Expand::Wifi ? Id::Wifi : Id::Bluetooth, {swLeft, cyH - swH / 2, swRight, cyH + swH / 2}, 0, swH / 2);
+        const float setRight = swLeft - 10.0f, setLeft = setRight - actD;
+        add(Id::RadioSettings, {setLeft, cyH - actD / 2, setRight, cyH + actD / 2}, 0, actD / 2);
+        const float refRight = setLeft - 6.0f, refLeft = refRight - actD;
+        add(Id::DiscoveryAction, {refLeft, cyH - actD / 2, refRight, cyH + actD / 2}, 0, actD / 2);
+        const float rowTop = headH + statusH;
+        for (size_t rIdx = 0; rIdx < listVisible; ++rIdx) {
+            const float top = rowTop + rIdx * menuRowH;
+            add(expand == Expand::Wifi ? Id::WifiNet : Id::BtDev, {x0 + 8.0f, top, x1 - 8.0f, top + menuRowH}, static_cast<int>(listOffset + rIdx), 12.0f);
+        }
+        height = std::min(tileH, MaxH());
+        return;
+    }
+
+    // Home mode: top Clock + system action circles row.
     float y = 0;
-    auto add = [&](Id id, D2D1_RECT_F r, int arg = 0, float rad = kRadiusHover) { items.push_back({id, r, arg, rad}); };
-
-    const bool accOpen = outsOpen || expand != Expand::None;
-    const float slidersTotalH = cfg().showSliders ? ((bright >= 0 ? sliderH + gap : 0.0f) + sliderH + gap) : 0.0f;
-    const float belowHeroH = utilH + gap + slidersTotalH + footerH + (powerOpen ? gap + powerH : 0.0f);
-    const float accRowH = dense ? 30.0f : 34.0f;
-    const float accHeaderH = 40.0f;
-    const float accStatusH = outsOpen ? 0.0f : 20.0f;
-    const float accPadB = 8.0f;
-    const float minAccH = accHeaderH + accStatusH + 2 * accRowH + accPadB;
-
-    // Clock + Date capsule island at top.
-    add(Id::Clock, {x0, y, x1, y + clockH}, 0, clockH / 2);
-    y += clockH + gap;
-
-    // On short screens (768p @ 150%), fold non-active islands while an inline accordion is open so
-    // the scrollable list always keeps multiple rows and every control remains inside [0, MaxH()].
-    const bool fullInline = !accOpen || (y + heroH + gap + minAccH + gap + belowHeroH <= MaxH());
-    const bool showHero = fullInline || !outsOpen;
-    const bool showUtility = fullInline;
-    const bool showDisplay = fullInline && cfg().showSliders && bright >= 0;
-    const bool showSound = (fullInline || outsOpen) && cfg().showSliders;
-
-    auto emitAccordion = [&](float budgetH) {
-        const size_t total = outsOpen ? outs.size() : expand == Expand::Wifi ? wifiRows.size() : btRows.size();
-        const float maxBudget = std::max(accHeaderH + accStatusH + accRowH + accPadB, budgetH);
-        const size_t maxCap = static_cast<size_t>(std::max(1.0f, std::floor((maxBudget - accHeaderH - accStatusH - accPadB) / accRowH)));
-        const size_t wantRows = std::min<size_t>({std::max<size_t>(1, total), 5, maxCap, listCap});
-        const float accH = std::min(maxBudget, accHeaderH + accStatusH + wantRows * accRowH + accPadB);
-        add(Id::DeviceListTile, {x0, y, x1, y + accH}, 0, kIslandRadius);
-        if (!outsOpen) {
-            const float setW = 68.0f, actW = 78.0f;
-            add(Id::Back, {x0 + 8, y + 6, x1 - setW - actW - 20, y + 36}, 0, kRadiusSmall);
-            add(Id::DiscoveryAction, {x1 - setW - actW - 14, y + 7, x1 - setW - 14, y + 35}, 0, 14.0f);
-            add(Id::RadioSettings, {x1 - setW - 8, y + 7, x1 - 8, y + 35}, 0, 14.0f);
-        } else {
-            add(Id::Back, {x0 + 8, y + 6, x1 - 8, y + 36}, 0, kRadiusSmall);
+    add(Id::Clock, {x0, y, x1 - 3 * topH - 3 * kCcSysGap, y + topH}, 0, topH / 2);
+    {
+        Id sysIds[] = {Id::Lock, Id::Settings, Id::Power};
+        for (int i = 0; i < 3; ++i) {
+            const float left = x1 - (3 - i) * topH - (2 - i) * kCcSysGap;
+            add(sysIds[i], {left, y, left + topH, y + topH}, 0, topH / 2);
         }
-        const float rowTop = y + accHeaderH + accStatusH;
-        const size_t capacity = std::min<size_t>({maxCap, listCap, static_cast<size_t>(std::max(0.0f, std::floor((y + accH - accPadB - rowTop) / accRowH)))});
-        size_t& offset = outsOpen ? outOffset : listOffset;
-        size_t& visible = outsOpen ? outVisible : listVisible;
-        visible = std::min(total, capacity);
-        offset = std::min(offset, total - visible);
-        for (size_t row = 0; row < visible; ++row) {
-            const float top = rowTop + row * accRowH;
-            add(outsOpen ? Id::OutDev : expand == Expand::Wifi ? Id::WifiNet : Id::BtDev,
-                {x0 + 8, top, x1 - 14, top + accRowH}, static_cast<int>(offset + row), 10.0f);
+    }
+    y += topH + g;
+
+    if (powerOpen && y + powerH <= MaxH()) {
+        add(Id::PowerTile, {x0, y, x1, y + powerH}, 0, powerH / 2);
+        Id pIds[] = {Id::PowSleep, Id::PowRestart, Id::PowShut};
+        const float w3 = (kW - 12.0f - 2 * 6.0f) / 3;
+        const float pRad = (powerH - 12.0f) / 2;
+        for (int i = 0; i < 3; ++i) {
+            const float left = x0 + 6.0f + i * (w3 + 6.0f);
+            add(pIds[i], {left, y + 6.0f, left + w3, y + powerH - 6.0f}, 0, pRad);
         }
-        y += accH + gap;
+        y += powerH + g;
+    }
+
+    const float heroH = 2 * row + g;
+    const float togglesH = 3 * row + 2 * g;
+    const float outHeaderH = 44.0f, outRowH = dense ? 30.0f : 36.0f, outPadB = 8.0f;
+    const float minOutsH = outsOpen ? (outHeaderH + 2 * outRowH + outPadB) : 0.0f;
+
+    bool showHero = true;
+    bool showToggles = true;
+    bool showDisplay = cfg().showSliders && bright >= 0;
+    bool showSound = cfg().showSliders;
+
+    auto neededFromY = [&]() {
+        float h = y;
+        bool any = false;
+        auto pushBlock = [&](float bh) {
+            if (any) h += g;
+            h += bh;
+            any = true;
+        };
+        if (showHero) pushBlock(heroH);
+        if (showToggles) pushBlock(togglesH);
+        if (showDisplay) pushBlock(sliderH);
+        if (showSound) pushBlock(sliderH);
+        if (outsOpen) pushBlock(minOutsH);
+        return h;
+    };
+    if (neededFromY() > MaxH()) showToggles = false;
+    if (neededFromY() > MaxH()) showDisplay = false;
+    if (outsOpen && neededFromY() > MaxH()) showHero = false;
+
+    bool anySection = false;
+    auto advanceGap = [&]() {
+        if (anySection) y += g;
+        anySection = true;
     };
 
     if (showHero) {
-        const float col = cfg().showMedia ? (kW - gap) / 2 : kW;
-        const float rx = col + gap;
-        const float orb = dense ? kHeroOrbDense : kHeroOrb;
-        const float ox = x0 + 12;
-        auto radioCapsule = [&](float top, Id pillId, Id orbId, Id textId) {
-            const float oy = top + (pillH - orb) / 2;
-            add(pillId, {x0, top, col, top + pillH}, 0, pillH / 2);
-            add(orbId, {ox, oy, ox + orb, oy + orb}, 0, orb / 2);
-            add(textId, {ox + orb + 10, top + 6, col - 10, top + pillH - 6}, 0, kRadiusSmall);
+        advanceGap();
+        const float half = (kW - g) / 2;
+        const float colW = cfg().showMedia ? half : kW;
+        const float orbIn = (row - orb) / 2;
+        auto heroPill = [&](float top, Id pillId, Id orbId, Id textId) {
+            add(pillId, {x0, top, colW, top + row}, 0, row / 2);
+            add(orbId, {x0 + orbIn, top + orbIn, x0 + orbIn + orb, top + orbIn + orb}, 0, orb / 2);
+            add(textId, {x0 + orbIn + orb + 4.0f, top + 8.0f, colW - 8.0f, top + row - 8.0f}, 0, (row - 16.0f) / 2);
         };
-        radioCapsule(y, Id::WifiPill, Id::Wifi, Id::WifiText);
-        radioCapsule(y + pillH + gap, Id::BtPill, Id::Bluetooth, Id::BtText);
+        heroPill(y, Id::WifiPill, Id::Wifi, Id::WifiText);
+        heroPill(y + row + g, Id::BtPill, Id::Bluetooth, Id::BtText);
 
         if (cfg().showMedia) {
-            add(Id::MediaTile, {rx, y, x1, y + heroH}, 0, kMediaRadius);
+            const float mx = half + g;
+            add(Id::MediaTile, {mx, y, x1, y + heroH}, 0, rad);
             if (Playing().has) {
-                const float btnW = dense ? 36.0f : 42.0f, btnH = dense ? 24.0f : 28.0f, btnGap = 6.0f;
+                const float btnW = dense ? 36.0f : 44.0f, btnH = dense ? 26.0f : 32.0f, btnGap = 4.0f;
                 const float totalW = 3 * btnW + 2 * btnGap;
-                const float bx = rx + (x1 - rx - totalW) / 2, by = y + heroH - btnH - (dense ? 8.0f : 10.0f);
+                const float bx = mx + (x1 - mx - totalW) / 2;
+                const float by = y + heroH - (dense ? 8.0f : 12.0f) - btnH;
                 add(Id::Prev, {bx, by, bx + btnW, by + btnH}, 0, btnH / 2);
                 add(Id::PlayPause, {bx + btnW + btnGap, by, bx + 2 * btnW + btnGap, by + btnH}, 0, btnH / 2);
                 add(Id::Next, {bx + 2 * (btnW + btnGap), by, bx + totalW, by + btnH}, 0, btnH / 2);
             }
         }
-        y += heroH + gap;
-
-        if (expand != Expand::None) {
-            const float afterAcc = (showUtility ? utilH + gap : 0.0f) +
-                                   (showDisplay ? sliderH + gap : 0.0f) +
-                                   (showSound ? sliderH + gap : 0.0f) +
-                                   footerH + (fullInline && powerOpen ? gap + powerH : 0.0f);
-            emitAccordion(MaxH() - y - gap - afterAcc);
-        }
+        y += heroH;
     }
 
-    if (showUtility) {
-        add(Id::UtilityTile, {x0, y, x1, y + utilH}, 0, kIslandRadius);
-        const Id ids[2][4] = {{Id::Dnd, Id::Night, Id::Dark, Id::Mic}, {Id::Hotspot, Id::Airplane, Id::Snip, Id::Cast}};
-        const float padX = 8.0f, padY = dense ? 4.0f : 6.0f, cgx = 6.0f, cgy = dense ? 2.0f : 4.0f;
-        const float cw = (kW - 2 * padX - 3 * cgx) / 4;
-        const float ch = (utilH - 2 * padY - cgy) / 2;
-        for (int row = 0; row < 2; ++row) {
-            for (int c = 0; c < 4; ++c) {
-                const float left = x0 + padX + c * (cw + cgx);
-                const float top = y + padY + row * (ch + cgy);
-                add(ids[row][c], {left, top, left + cw, top + ch}, 0, dense ? 12.0f : 14.0f);
-            }
-        }
-        y += utilH + gap;
+    if (showToggles) {
+        advanceGap();
+        const float c = row;
+        const float pillW = kW - 2 * c - 2 * g;
+        add(Id::Dark, {x0, y, x0 + pillW, y + c}, 0, c / 2);
+        add(Id::Dnd, {x0 + pillW + g, y, x0 + pillW + g + c, y + c}, 0, c / 2);
+        add(Id::Mic, {x1 - c, y, x1, y + c}, 0, c / 2);
+        const float r4 = y + c + g;
+        add(Id::Hotspot, {x0, r4, x0 + c, r4 + c}, 0, c / 2);
+        add(Id::Airplane, {x0 + c + g, r4, x0 + 2 * c + g, r4 + c}, 0, c / 2);
+        add(Id::Night, {x0 + 2 * (c + g), r4, x1, r4 + c}, 0, c / 2);
+        const float r5 = y + 2 * (c + g);
+        add(Id::Battery, {x0, r5, x0 + pillW, r5 + c}, 0, c / 2);
+        add(Id::Snip, {x0 + pillW + g, r5, x0 + pillW + g + c, r5 + c}, 0, c / 2);
+        add(Id::Cast, {x1 - c, r5, x1, r5 + c}, 0, c / 2);
+        y += togglesH;
     }
 
     if (showDisplay) {
-        add(Id::DisplayTile, {x0, y, x1, y + sliderH}, 0, kIslandRadius);
-        add(Id::Bright, {x0 + 34, y + (dense ? 22.0f : 26.0f), x1 - 34, y + sliderH - 4.0f}, 0, 12.0f);
-        y += sliderH + gap;
+        advanceGap();
+        add(Id::DisplayTile, {x0, y, x1, y + sliderH}, 0, rad);
+        const float cy = y + std::round(sliderH * 0.64f);
+        add(Id::Bright, {x0 + 44.0f, cy - 11.0f, x1 - 44.0f, cy + 11.0f}, 0, 11.0f);
+        y += sliderH;
     }
 
     if (showSound) {
-        add(Id::SoundTile, {x0, y, x1, y + sliderH}, 0, kIslandRadius);
-        const float outD = dense ? 24.0f : 28.0f;
-        const float sTop = y + (dense ? 22.0f : 26.0f), sBot = y + sliderH - 4.0f;
-        const float sCy = (sTop + sBot) / 2;
-        const float outLeft = x1 - 12.0f - outD;
-        add(Id::OutRow, {outLeft, sCy - outD / 2, x1 - 12.0f, sCy + outD / 2}, 0, outD / 2);
-        add(Id::Vol, {x0 + 34, sTop, outLeft - 32.0f, sBot}, 0, 12.0f);
-        y += sliderH + gap;
+        advanceGap();
+        add(Id::SoundTile, {x0, y, x1, y + sliderH}, 0, rad);
+        const float cy = y + std::round(sliderH * 0.64f);
+        const float outD = dense ? 28.0f : 32.0f;
+        const float outLeft = x1 - 16.0f - outD;
+        add(Id::OutRow, {outLeft, cy - outD / 2, x1 - 16.0f, cy + outD / 2}, 0, outD / 2);
+        add(Id::Vol, {x0 + 44.0f, cy - 11.0f, outLeft - 40.0f, cy + 11.0f}, 0, 11.0f);
+        y += sliderH;
 
         if (outsOpen) {
-            const float afterAcc = footerH + (fullInline && powerOpen ? gap + powerH : 0.0f);
-            emitAccordion(MaxH() - y - gap - afterAcc);
+            advanceGap();
+            const float budgetH = std::max(outHeaderH + outRowH + outPadB, MaxH() - y);
+            const size_t total = outs.size();
+            const size_t maxCap = static_cast<size_t>(std::max(1.0f, std::floor((budgetH - outHeaderH - outPadB) / outRowH)));
+            const size_t wantRows = std::min<size_t>({std::max<size_t>(1, total), 5, maxCap, listCap});
+            const float accH = std::min(budgetH, outHeaderH + wantRows * outRowH + outPadB);
+            add(Id::DeviceListTile, {x0, y, x1, y + accH}, 0, rad);
+            add(Id::Back, {x0 + 8.0f, y + 6.0f, x1 - 8.0f, y + 38.0f}, 0, 16.0f);
+            const float rowTop = y + outHeaderH;
+            const size_t cap = std::min<size_t>({maxCap, listCap, static_cast<size_t>(std::max(0.0f, std::floor((y + accH - outPadB - rowTop) / outRowH)))});
+            outVisible = std::min(total, cap);
+            outOffset = std::min(outOffset, total - outVisible);
+            for (size_t rowIdx = 0; rowIdx < outVisible; ++rowIdx) {
+                const float top = rowTop + rowIdx * outRowH;
+                add(Id::OutDev, {x0 + 8.0f, top, x1 - 14.0f, top + outRowH}, static_cast<int>(outOffset + rowIdx), 10.0f);
+            }
+            y += accH;
         }
     }
 
-    // Bottom floating islands: Battery capsule + 3 floating circular buttons (Lock, Settings, Power).
-    {
-        const float btnGap = 8.0f, b = footerH;
-        add(Id::Battery, {x0, y, x1 - 3 * b - 3 * btnGap, y + footerH}, 0, footerH / 2);
-        Id ids[] = {Id::Lock, Id::Settings, Id::Power};
-        for (int i = 0; i < 3; ++i) {
-            const float left = x1 - (3 - i) * b - (2 - i) * btnGap;
-            add(ids[i], {left, y, left + b, y + b}, 0, b / 2);
-        }
-        y += footerH;
-    }
-
-    if (powerOpen && y + gap + powerH <= MaxH()) {
-        y += gap;
-        add(Id::PowerTile, {x0, y, x1, y + powerH}, 0, kIslandRadius);
-        Id ids[] = {Id::PowSleep, Id::PowRestart, Id::PowShut};
-        const float w3 = (kW - 16.0f - 2 * 6.0f) / 3;
-        const float pRad = std::min((powerH - 12.0f) / 2, kIslandRadius - 6.0f);
-        for (int i = 0; i < 3; i++) {
-            const float l = x0 + 8.0f + i * (w3 + 6.0f);
-            add(ids[i], {l, y + 6.0f, l + w3, y + powerH - 6.0f}, 0, pRad);
-        }
-        y += powerH;
-    }
     height = std::min(y, MaxH());
 }
 
@@ -1526,17 +1577,27 @@ void ControlCenter::Impl::SyncIslands(bool animate, float oldPx) {
         if (IsIsland(it.id)) active[it.id] = &it;
 
     // Remove retired islands.
+    if (pressedIsland != Id::None && !active.count(pressedIsland)) pressedIsland = Id::None;
     for (auto it = islands.begin(); it != islands.end();) {
         if (active.count(it->first)) { ++it; continue; }
         IslandVis old = std::move(it->second);
         it = islands.erase(it);
+        if (old.contentSlice && old.inner) {
+            try { old.inner.Children().Remove(old.contentSlice); } catch (...) {}
+        }
         if (old.outer) {
             if (animate && !reduce) {
+                old.outer.CenterPoint({old.w / 2, old.h / 2, 0});
                 auto batch = comp.CreateScopedBatch(wuc::CompositionBatchTypes::Animation);
+                auto easeIn = comp.CreateCubicBezierEasingFunction({0.4f, 0.0f}, {1.0f, 1.0f});
                 auto fade = comp.CreateScalarKeyFrameAnimation();
-                fade.InsertKeyFrame(1.0f, 0.0f, comp.CreateCubicBezierEasingFunction({0.4f, 0.0f}, {1.0f, 1.0f}));
-                fade.Duration(Fast(110));
+                fade.InsertKeyFrame(1.0f, 0.0f, easeIn);
+                fade.Duration(Fast(120));
                 old.outer.StartAnimation(L"Opacity", fade);
+                auto sc = comp.CreateVector3KeyFrameAnimation();
+                sc.InsertKeyFrame(1.0f, {0.97f, 0.97f, 1.0f}, easeIn);
+                sc.Duration(Fast(120));
+                old.outer.StartAnimation(L"Scale", sc);
                 batch.End();
                 batch.Completed([kids = islandsLayer.Children(), v = old.outer](auto&&, auto&&) {
                     try { kids.Remove(v); } catch (...) {}
@@ -1559,14 +1620,16 @@ void ControlCenter::Impl::SyncIslands(bool animate, float oldPx) {
         if (found == islands.end()) {
             IslandVis iv;
             BuildIslandVisual(iv, ix, iy, iw, ih, irad);
+            iv.outer.CenterPoint({iw / 2, ih / 2, 0});
             islandsLayer.Children().InsertAtTop(iv.outer);
             if (animate && !reduce) {
                 iv.outer.Opacity(0.0f);
                 iv.outer.Offset({ix, iy - 6.0f * s, 0});
+                iv.outer.Scale({0.96f, 0.96f, 1.0f});
                 auto op = comp.CreateScalarKeyFrameAnimation();
                 op.InsertKeyFrame(0.0f, 0.0f);
                 op.InsertKeyFrame(1.0f, 1.0f, comp.CreateCubicBezierEasingFunction({0.2f, 0.0f}, {0.0f, 1.0f}));
-                op.Duration(Fast(140));
+                op.Duration(Fast(160));
                 iv.outer.StartAnimation(L"Opacity", op);
                 auto sp = comp.CreateSpringVector3Animation();
                 sp.InitialValue(winrt::Windows::Foundation::IReference<wfn::float3>({ix, iy - 6.0f * s, 0}));
@@ -1574,6 +1637,12 @@ void ControlCenter::Impl::SyncIslands(bool animate, float oldPx) {
                 sp.DampingRatio(0.84f);
                 sp.Period(Fast(44));
                 iv.outer.StartAnimation(L"Offset", sp);
+                auto scSp = comp.CreateSpringVector3Animation();
+                scSp.InitialValue(winrt::Windows::Foundation::IReference<wfn::float3>({0.96f, 0.96f, 1.0f}));
+                scSp.FinalValue(winrt::Windows::Foundation::IReference<wfn::float3>({1.0f, 1.0f, 1.0f}));
+                scSp.DampingRatio(0.80f);
+                scSp.Period(Fast(50));
+                iv.outer.StartAnimation(L"Scale", scSp);
             }
             islands.emplace(id, std::move(iv));
         } else {
@@ -1589,6 +1658,7 @@ void ControlCenter::Impl::SyncIslands(bool animate, float oldPx) {
             } else {
                 iv.contentSlice.Offset({-ix, -iy, 0});
             }
+            iv.outer.CenterPoint({iw / 2, ih / 2, 0});
 
             const float startY = prevY + deltaTop;
             if (animate && !reduce && (std::abs(startY - iy) > 0.5f || std::abs(prevX - ix) > 0.5f)) {
@@ -1597,8 +1667,8 @@ void ControlCenter::Impl::SyncIslands(bool animate, float oldPx) {
                 auto sp = comp.CreateSpringVector3Animation();
                 sp.InitialValue(winrt::Windows::Foundation::IReference<wfn::float3>({prevX, startY, 0}));
                 sp.FinalValue(winrt::Windows::Foundation::IReference<wfn::float3>({ix, iy, 0}));
-                sp.DampingRatio(0.84f);
-                sp.Period(Fast(44));
+                sp.DampingRatio(0.86f);
+                sp.Period(Fast(48));
                 iv.outer.StartAnimation(L"Offset", sp);
             } else {
                 iv.outer.StopAnimation(L"Offset");
@@ -1617,33 +1687,48 @@ void ControlCenter::Impl::StaggerEntrance() {
     for (auto& [id, iv] : islands)
         if (iv.outer) order.push_back(&iv);
     std::sort(order.begin(), order.end(), [](IslandVis const* a, IslandVis const* b) {
-        if (std::abs(a->y - b->y) > 2.0f) return a->y > b->y;
+        const long ra = std::lround(a->y / 12.0f), rb = std::lround(b->y / 12.0f);
+        if (ra != rb) return ra > rb;
         return a->x > b->x;
     });
-    for (size_t i = 0; i < order.size(); ++i) {
-        IslandVis* iv = order[i];
-        const auto delay = std::chrono::milliseconds(static_cast<int>(i) * 12);
-        const wfn::float3 from{iv->x, iv->y + 7.0f * s, 0};
+    int rowIdx = -1;
+    long prevRow = LONG_MIN;
+    for (IslandVis* iv : order) {
+        const long rk = std::lround(iv->y / 12.0f);
+        if (rk != prevRow) { prevRow = rk; ++rowIdx; }
+        const auto delay = std::chrono::milliseconds(rowIdx * 16);
+        const wfn::float3 from{iv->x, iv->y + 8.0f * s, 0};
         const wfn::float3 rest{iv->x, iv->y, 0};
         iv->outer.StopAnimation(L"Opacity");
         iv->outer.StopAnimation(L"Offset");
+        iv->outer.StopAnimation(L"Scale");
+        iv->outer.CenterPoint({iv->w / 2, iv->h / 2, 0});
         iv->outer.Opacity(0.0f);
         iv->outer.Offset(from);
+        iv->outer.Scale({0.97f, 0.97f, 1.0f});
 
         auto op = comp.CreateScalarKeyFrameAnimation();
         op.InsertKeyFrame(0.0f, 0.0f);
         op.InsertKeyFrame(1.0f, 1.0f, comp.CreateCubicBezierEasingFunction({0.2f, 0.0f}, {0.0f, 1.0f}));
-        op.Duration(Fast(110));
+        op.Duration(Fast(140));
         op.DelayTime(delay);
         iv->outer.StartAnimation(L"Opacity", op);
 
         auto sp = comp.CreateSpringVector3Animation();
         sp.InitialValue(winrt::Windows::Foundation::IReference<wfn::float3>(from));
         sp.FinalValue(winrt::Windows::Foundation::IReference<wfn::float3>(rest));
-        sp.DampingRatio(0.80f);
-        sp.Period(Fast(40));
+        sp.DampingRatio(0.78f);
+        sp.Period(Fast(48));
         sp.DelayTime(delay);
         iv->outer.StartAnimation(L"Offset", sp);
+
+        auto scSp = comp.CreateSpringVector3Animation();
+        scSp.InitialValue(winrt::Windows::Foundation::IReference<wfn::float3>({0.97f, 0.97f, 1.0f}));
+        scSp.FinalValue(winrt::Windows::Foundation::IReference<wfn::float3>({1.0f, 1.0f, 1.0f}));
+        scSp.DampingRatio(0.78f);
+        scSp.Period(Fast(48));
+        scSp.DelayTime(delay);
+        iv->outer.StartAnimation(L"Scale", scSp);
     }
 }
 
@@ -1672,72 +1757,6 @@ void ControlCenter::Impl::Render() {
     interop->EndDraw();
 }
 
-void ControlCenter::Impl::EnsureMediaWash(svc::MediaState const& ms) {
-    if (!ms.has || ms.artSize <= 0 || ms.art.size() != static_cast<size_t>(ms.artSize) * ms.artSize) {
-        washSize = 0;
-        washPx.clear();
-        washSource.clear();
-        washTitle.clear();
-        washArtist.clear();
-        return;
-    }
-    if (washSize == 32 && washSource == ms.source && washTitle == ms.title && washArtist == ms.artist && !washPx.empty()) return;
-    washSource = ms.source;
-    washTitle = ms.title;
-    washArtist = ms.artist;
-    constexpr int W = 32;
-    washSize = W;
-    std::vector<float> r(W * W), g(W * W), b(W * W);
-    for (int y = 0; y < W; ++y) {
-        const int sy = std::min(ms.artSize - 1, (y * ms.artSize) / W);
-        for (int x = 0; x < W; ++x) {
-            const int sx = std::min(ms.artSize - 1, (x * ms.artSize) / W);
-            const uint32_t p = ms.art[static_cast<size_t>(sy) * ms.artSize + sx];
-            const size_t idx = static_cast<size_t>(y) * W + x;
-            r[idx] = ((p >> 16) & 0xFF) / 255.0f;
-            g[idx] = ((p >> 8) & 0xFF) / 255.0f;
-            b[idx] = (p & 0xFF) / 255.0f;
-        }
-    }
-    // 3-pass separable box blur (radius 4) approximates a lush Gaussian ambient wash.
-    std::vector<float> tr(W * W), tg(W * W), tb(W * W);
-    for (int pass = 0; pass < 3; ++pass) {
-        for (int y = 0; y < W; ++y) {
-            for (int x = 0; x < W; ++x) {
-                float sr = 0, sg = 0, sb = 0;
-                for (int k = -4; k <= 4; ++k) {
-                    const int xx = std::clamp(x + k, 0, W - 1);
-                    const size_t i = static_cast<size_t>(y) * W + xx;
-                    sr += r[i]; sg += g[i]; sb += b[i];
-                }
-                const size_t o = static_cast<size_t>(y) * W + x;
-                tr[o] = sr / 9.0f; tg[o] = sg / 9.0f; tb[o] = sb / 9.0f;
-            }
-        }
-        for (int y = 0; y < W; ++y) {
-            for (int x = 0; x < W; ++x) {
-                float sr = 0, sg = 0, sb = 0;
-                for (int k = -4; k <= 4; ++k) {
-                    const int yy = std::clamp(y + k, 0, W - 1);
-                    const size_t i = static_cast<size_t>(yy) * W + x;
-                    sr += tr[i]; sg += tg[i]; sb += tb[i];
-                }
-                const size_t o = static_cast<size_t>(y) * W + x;
-                r[o] = sr / 9.0f; g[o] = sg / 9.0f; b[o] = sb / 9.0f;
-            }
-        }
-    }
-    washPx.resize(W * W);
-    for (int i = 0; i < W * W; ++i) {
-        const float luma = 0.2126f * r[i] + 0.7152f * g[i] + 0.0722f * b[i];
-        constexpr float sat = 1.75f;
-        const uint32_t R = static_cast<uint32_t>(std::lround(std::clamp(luma + (r[i] - luma) * sat, 0.0f, 1.0f) * 255));
-        const uint32_t G = static_cast<uint32_t>(std::lround(std::clamp(luma + (g[i] - luma) * sat, 0.0f, 1.0f) * 255));
-        const uint32_t B = static_cast<uint32_t>(std::lround(std::clamp(luma + (b[i] - luma) * sat, 0.0f, 1.0f) * 255));
-        washPx[i] = 0xFF000000u | (R << 16) | (G << 8) | B;
-    }
-}
-
 void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item const* only, Item const* skip, D2D1_RECT_F const* region) {
     using namespace ui;
     dc->SetTransform(D2D1::Matrix3x2F::Scale(s, s) * D2D1::Matrix3x2F::Translation(tx, ty));
@@ -1746,6 +1765,8 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
     dc->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     winrt::com_ptr<ID2D1SolidColorBrush> br;
     dc->CreateSolidColorBrush(kText, br.put());
+    winrt::com_ptr<ID2D1Factory> fac;
+    dc->GetFactory(fac.put());
     const auto& pal = theme::P();
     const bool isDark = theme::Dark();
     const float hair = 1.0f / s;
@@ -1769,41 +1790,61 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
     };
     auto glyph = [&](wchar_t g, IDWriteTextFormat* f, D2D1_RECT_F r, D2D1_COLOR_F c) { txt(std::wstring(1, g), f, r, c); };
 
-    // Luminous Tahoe orb language: ON = crisp white disc with accent glyph (or dark half-disc for Dark Mode);
-    // OFF = quiet translucent kOff disc with text ink.
-    auto drawOrb = [&](D2D1_RECT_F r, bool on, bool avail, wchar_t g, bool darkMark, bool smallGlyph) {
+    auto drawHalfDisc = [&](D2D1_RECT_F r, D2D1_COLOR_F ink) {
+        const float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+        const float k = std::min(r.right - r.left, r.bottom - r.top) * 0.22f;
+        br->SetColor(ink);
+        dc->DrawEllipse(D2D1::Ellipse({cx, cy}, k, k), br.get(), kMarkStroke);
+        winrt::com_ptr<ID2D1PathGeometry> pg;
+        winrt::com_ptr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(fac->CreatePathGeometry(pg.put())) && SUCCEEDED(pg->Open(sink.put()))) {
+            sink->BeginFigure({cx, cy - k}, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddArc(D2D1::ArcSegment({cx, cy + k}, {k, k}, 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            dc->FillGeometry(pg.get(), br.get());
+        }
+    };
+
+    // Luminous Tahoe pill orbs: ON = pure white disc + kAccent glyph; OFF = kOff disc + hairline + kText glyph.
+    auto drawPillOrb = [&](D2D1_RECT_F r, bool on, bool avail, wchar_t g) {
         const float a = avail ? 1.0f : 0.40f;
         const float rad = std::min(r.right - r.left, r.bottom - r.top) / 2;
         const D2D1_COLOR_F fill = on ? ColorF(1, 1, 1, 0.98f) : kOff;
         box(r, rad, theme::A(fill, a));
         if (on && !isDark) stroke(r, rad, ColorF(0, 0, 0, 0.08f * a));
         else if (!on && avail) theme::TileEdge(dc, D2D1::RoundedRect(r, rad, rad), hair);
-        const D2D1_COLOR_F ink = theme::A(on ? (darkMark ? ColorF(0.08f, 0.09f, 0.11f, 0.94f) : kAccent) : kText, a);
-        if (darkMark) {
-            const float cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-            const float k = rad * 0.44f;
-            br->SetColor(ink);
-            dc->DrawEllipse(D2D1::Ellipse({cx, cy}, k, k), br.get(), kMarkStroke);
-            winrt::com_ptr<ID2D1Factory> fac;
-            dc->GetFactory(fac.put());
-            winrt::com_ptr<ID2D1PathGeometry> pg;
-            winrt::com_ptr<ID2D1GeometrySink> sink;
-            if (SUCCEEDED(fac->CreatePathGeometry(pg.put())) && SUCCEEDED(pg->Open(sink.put()))) {
-                sink->BeginFigure({cx, cy - k}, D2D1_FIGURE_BEGIN_FILLED);
-                sink->AddArc(D2D1::ArcSegment({cx, cy + k}, {k, k}, 0, D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_SMALL));
-                sink->EndFigure(D2D1_FIGURE_END_CLOSED);
-                sink->Close();
-                dc->FillGeometry(pg.get(), br.get());
-            }
-        } else {
-            glyph(g, smallGlyph ? fIconS.get() : fIcon.get(), r, ink);
-        }
+        glyph(g, fIconOrb.get(), r, theme::A(on ? kAccent : kText, a));
     };
 
-    auto twoLines = [&](std::wstring const& title, std::wstring const& sub, D2D1_RECT_F r, float a) {
+    // Standalone circle toggle island: ON = whole circle accent + kOnAccent; OFF = bare glyph on glass.
+    auto drawCircleIsland = [&](D2D1_RECT_F r, bool on, bool avail, wchar_t g) {
+        const float rad = std::min(r.right - r.left, r.bottom - r.top) / 2;
+        const bool denseCircle = (r.bottom - r.top) < 60.0f;
+        if (on) box(r, rad, avail ? kAccent : theme::A(kAccent, 0.35f));
+        const D2D1_COLOR_F ink = on ? (avail ? kOnAccent : theme::A(kOnAccent, 0.65f))
+                                    : (avail ? kText : theme::A(kText, 0.35f));
+        glyph(g, denseCircle ? fIcon.get() : fIconL.get(), r, ink);
+    };
+
+    auto twoLines = [&](std::wstring const& title, std::wstring const& sub, D2D1_RECT_F r, D2D1_COLOR_F tc, D2D1_COLOR_F sc) {
         const float cy = (r.top + r.bottom) / 2;
-        txt(title, fTitle.get(), {r.left, cy - kTitleLine + 1, r.right, cy + 1}, theme::A(kText, a));
-        txt(sub, fSub.get(), {r.left, cy + 1, r.right, cy + kCaptionLine + 1}, theme::A(kDim, a));
+        txt(title, fTitle.get(), {r.left, cy - kTitleLine + 1, r.right, cy + 1}, tc);
+        txt(sub, fSub.get(), {r.left, cy + 1, r.right, cy + kCaptionLine + 1}, sc);
+    };
+
+    auto fillTriangle = [&](D2D1_POINT_2F p0, D2D1_POINT_2F p1, D2D1_POINT_2F p2, D2D1_COLOR_F c) {
+        winrt::com_ptr<ID2D1PathGeometry> pg;
+        winrt::com_ptr<ID2D1GeometrySink> sink;
+        if (SUCCEEDED(fac->CreatePathGeometry(pg.put())) && SUCCEEDED(pg->Open(sink.put()))) {
+            sink->BeginFigure(p0, D2D1_FIGURE_BEGIN_FILLED);
+            sink->AddLine(p1);
+            sink->AddLine(p2);
+            sink->EndFigure(D2D1_FIGURE_END_CLOSED);
+            sink->Close();
+            br->SetColor(c);
+            dc->FillGeometry(pg.get(), br.get());
+        }
     };
 
     for (auto const& it : items) {
@@ -1822,25 +1863,34 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 lastMin = now.wMinute;
                 GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS | TIME_NOTIMEMARKER, &now, nullptr, tb, 32);
                 GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"ddd, d MMM", db, 64, nullptr);
-                txt(tb, fTime.get(), {r.left + kS4, r.top, r.right, r.bottom}, kText);
-                txt(db, fSubR.get(), {r.left, r.top, r.right - kS4, r.bottom}, kDim);
+                txt(tb, fTime.get(), {r.left + 16.0f, r.top, r.right, r.bottom}, kText);
+                txt(db, fSubR.get(), {r.left, r.top, r.right - 16.0f, r.bottom}, kDim);
                 break;
             }
-            case Id::WifiPill: {
-                if (wifiOn && radios.HasWifi()) box(r, it.rad, theme::A(kAccent, isDark ? 0.14f : 0.09f));
+            case Id::WifiPill: case Id::BtPill:
+                break;
+            case Id::Wifi: case Id::Bluetooth: {
+                const bool wifi = it.id == Id::Wifi;
+                const bool on = wifi ? wifiOn : btOn;
+                const bool avail = wifi ? radios.HasWifi() : radios.HasBluetooth();
+                if (expand != Expand::None) {
+                    const float tr = (r.bottom - r.top) / 2;
+                    box(r, tr, theme::A(on ? kAccent : kOff, avail ? 1.0f : 0.40f));
+                    if (!on && avail) theme::TileEdge(dc, D2D1::RoundedRect(r, tr, tr), hair);
+                    const float kd = 22.0f, pad = 2.0f;
+                    const float kx = on ? (r.right - pad - kd) : (r.left + pad);
+                    const D2D1_RECT_F kr{kx, cy - kd / 2, kx + kd, cy + kd / 2};
+                    box(kr, kd / 2, ColorF(1, 1, 1, avail ? 0.98f : 0.65f));
+                    if (!isDark) stroke(kr, kd / 2, ColorF(0, 0, 0, 0.14f));
+                } else {
+                    drawPillOrb(r, on, avail, wifi ? 0xE701 : 0xE702);
+                }
                 break;
             }
-            case Id::BtPill: {
-                if (btOn && radios.HasBluetooth()) box(r, it.rad, theme::A(kAccent, isDark ? 0.14f : 0.09f));
-                break;
-            }
-            case Id::Wifi: drawOrb(r, wifiOn, radios.HasWifi(), 0xE701, false, false); break;
-            case Id::Bluetooth: drawOrb(r, btOn, radios.HasBluetooth(), 0xE702, false, false); break;
             case Id::WifiText: case Id::BtText: {
                 const bool wifi = it.id == Id::WifiText;
                 const bool avail = wifi ? radios.HasWifi() : radios.HasBluetooth();
                 const bool on = wifi ? wifiOn : btOn;
-                const bool open = expand == (wifi ? Expand::Wifi : Expand::Bluetooth);
                 std::wstring sub;
                 const wchar_t* missing = radios.Loading() ? L"Checking…" : radios.Failed() ? L"Settings" : L"Unavailable";
                 if (wifi) sub = !avail ? missing : !on ? L"Off" : ssid.empty() ? L"On" : ssid;
@@ -1850,171 +1900,209 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 }
                 if (avail && (wifi ? radios.WifiPending() : radios.BluetoothPending()))
                     sub = on ? L"Turning on…" : L"Turning off…";
-                twoLines(wifi ? L"Wi-Fi" : L"Bluetooth", sub, {r.left, r.top, r.right - 14.0f, r.bottom}, avail ? 1.0f : 0.45f);
-                if (avail) glyph(open ? 0xE70E : 0xE76C, fIconS.get(), {r.right - 14.0f, cy - 8.0f, r.right, cy + 8.0f}, open ? kAccent : kDim);
+                const float a = avail ? 1.0f : 0.45f;
+                twoLines(wifi ? L"Wi-Fi" : L"Bluetooth", sub, {r.left + 6.0f, r.top, r.right - 4.0f, r.bottom}, theme::A(kText, a), theme::A(kDim, a));
                 break;
             }
             case Id::MediaTile: {
                 auto const& ms = Playing();
-                EnsureMediaWash(ms);
-                if (ms.has && !washPx.empty()) {
-                    winrt::com_ptr<ID2D1Bitmap> wbmp;
-                    auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-                    winrt::com_ptr<ID2D1BitmapBrush> wbb;
-                    if (SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(washSize, washSize), washPx.data(), washSize * 4, &props, wbmp.put())) &&
-                        SUCCEEDED(dc->CreateBitmapBrush(wbmp.get(), wbb.put()))) {
-                        const float sx = (r.right - r.left) / washSize, sy = (r.bottom - r.top) / washSize;
-                        wbb->SetTransform(D2D1::Matrix3x2F::Scale(sx, sy) * D2D1::Matrix3x2F::Translation(r.left, r.top));
-                        wbb->SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                        wbb->SetOpacity(isDark ? 0.40f : 0.22f);
-                        dc->FillRoundedRectangle(D2D1::RoundedRect(r, kMediaRadius, kMediaRadius), wbb.get());
-                    }
-                    // Subtle legibility scrim from top to bottom so track text & buttons always clear 4.5:1.
-                    winrt::com_ptr<ID2D1GradientStopCollection> stops;
-                    D2D1_GRADIENT_STOP gs[2] = {
-                        {0.0f, isDark ? ColorF(0.03f, 0.04f, 0.06f, 0.08f) : ColorF(1, 1, 1, 0.06f)},
-                        {1.0f, isDark ? ColorF(0.03f, 0.04f, 0.06f, 0.44f) : ColorF(0.95f, 0.96f, 0.98f, 0.34f)}
-                    };
-                    if (SUCCEEDED(dc->CreateGradientStopCollection(gs, 2, stops.put()))) {
-                        winrt::com_ptr<ID2D1LinearGradientBrush> lg;
-                        if (SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({r.left, r.top}, {r.left, r.bottom}), stops.get(), lg.put()))) {
-                            dc->FillRoundedRectangle(D2D1::RoundedRect(r, kMediaRadius, kMediaRadius), lg.get());
-                        }
-                    }
-                }
-                const bool compact = (r.bottom - r.top) < 126.0f;
-                const float pad = 12.0f;
-                const float artSz = compact ? 36.0f : 46.0f;
-                const D2D1_RECT_F ar{r.left + pad, r.top + (compact ? 8.0f : 10.0f), r.left + pad + artSz, r.top + (compact ? 8.0f : 10.0f) + artSz};
+                const float w = r.right - r.left, h = r.bottom - r.top;
+                const bool compact = h < 126.0f;
+                const float padX = w < 150.0f ? 12.0f : 16.0f;
+                const float btnH = compact ? 26.0f : 32.0f, btnBot = compact ? 8.0f : 12.0f;
+
                 if (ms.has && ms.artSize > 0 && ms.art.size() == static_cast<size_t>(ms.artSize) * ms.artSize) {
                     winrt::com_ptr<ID2D1Bitmap> bmp;
                     auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-                    winrt::com_ptr<ID2D1BitmapBrush> bb;
-                    if (SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(ms.artSize, ms.artSize), ms.art.data(), ms.artSize * 4, &props, bmp.put())) &&
-                        SUCCEEDED(dc->CreateBitmapBrush(bmp.get(), bb.put()))) {
-                        const float k = artSz / ms.artSize;
-                        bb->SetTransform(D2D1::Matrix3x2F::Scale(k, k) * D2D1::Matrix3x2F::Translation(ar.left, ar.top));
-                        bb->SetInterpolationMode(D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
-                        dc->FillRoundedRectangle(D2D1::RoundedRect(ar, 10.0f, 10.0f), bb.get());
+                    winrt::com_ptr<ID2D1RoundedRectangleGeometry> rrGeo;
+                    winrt::com_ptr<ID2D1GradientStopCollection> opStops;
+                    winrt::com_ptr<ID2D1LinearGradientBrush> opBrush;
+                    D2D1_GRADIENT_STOP ogs[5] = {
+                        {0.00f, ColorF(1, 1, 1, 1.00f)},
+                        {0.30f, ColorF(1, 1, 1, 0.85f)},
+                        {0.62f, ColorF(1, 1, 1, 0.35f)},
+                        {0.88f, ColorF(1, 1, 1, 0.04f)},
+                        {1.00f, ColorF(1, 1, 1, 0.00f)},
+                    };
+                    if (SUCCEEDED(fac->CreateRoundedRectangleGeometry(D2D1::RoundedRect(r, it.rad, it.rad), rrGeo.put())) &&
+                        SUCCEEDED(dc->CreateGradientStopCollection(ogs, 5, opStops.put())) &&
+                        SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({r.right, r.top}, {r.left, r.bottom}), opStops.get(), opBrush.put())) &&
+                        SUCCEEDED(dc->CreateBitmap(D2D1::SizeU(ms.artSize, ms.artSize), ms.art.data(), ms.artSize * 4, &props, bmp.put()))) {
+                        dc->PushLayer(D2D1::LayerParameters1(r, rrGeo.get(), D2D1_ANTIALIAS_MODE_PER_PRIMITIVE, D2D1::IdentityMatrix(), 1.0f, opBrush.get()), nullptr);
+                        const float side = std::max(w, h);
+                        const D2D1_RECT_F dest{r.right - side, r.top, r.right, r.top + side};
+                        dc->DrawBitmap(bmp.get(), &dest, isDark ? 0.95f : 0.85f, D2D1_INTERPOLATION_MODE_HIGH_QUALITY_CUBIC, nullptr, nullptr);
+                        dc->PopLayer();
                     }
-                    stroke(ar, 10.0f, ColorF(1, 1, 1, isDark ? 0.22f : 0.45f));
+                    winrt::com_ptr<ID2D1GradientStopCollection> scrimStops;
+                    winrt::com_ptr<ID2D1LinearGradientBrush> scrimLg;
+                    D2D1_GRADIENT_STOP sgs[2] = {
+                        {0.0f, isDark ? ColorF(0, 0, 0, 0.0f) : ColorF(1, 1, 1, 0.0f)},
+                        {1.0f, isDark ? ColorF(0, 0, 0, 0.30f) : ColorF(1, 1, 1, 0.30f)},
+                    };
+                    if (SUCCEEDED(dc->CreateGradientStopCollection(sgs, 2, scrimStops.put())) &&
+                        SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({r.left, r.top + h * 0.50f}, {r.left, r.bottom}), scrimStops.get(), scrimLg.put()))) {
+                        dc->FillRoundedRectangle(D2D1::RoundedRect(r, it.rad, it.rad), scrimLg.get());
+                    }
+                    const float metaBot = r.bottom - btnBot - btnH - 4.0f;
+                    const float subH = 16.0f, titH = 19.0f;
+                    if (!ms.artist.empty()) txt(ms.artist, fSub.get(), {r.left + padX, metaBot - subH, r.right - padX, metaBot}, kDim);
+                    txt(ms.title.empty() ? L"Now Playing" : ms.title, fTitle.get(), {r.left + padX, metaBot - subH - titH, r.right - padX, metaBot - subH}, kText);
+                } else if (ms.has) {
+                    const float metaBot = r.bottom - btnBot - btnH - 4.0f;
+                    const float subH = 16.0f, titH = 19.0f;
+                    if (!ms.artist.empty()) txt(ms.artist, fSub.get(), {r.left + padX, metaBot - subH, r.right - padX, metaBot}, kDim);
+                    txt(ms.title.empty() ? L"Now Playing" : ms.title, fTitle.get(), {r.left + padX, metaBot - subH - titH, r.right - padX, metaBot - subH}, kText);
                 } else {
-                    box(ar, 10.0f, theme::A(kOff, ms.has ? 1.0f : 0.65f));
-                    glyph(0xE8D6, fIcon.get(), ar, theme::A(kDim, ms.has ? 1.0f : 0.75f));
-                }
-
-                // Live / Paused status badge top-right inside card.
-                if (ms.has) {
-                    const D2D1_RECT_F badge{r.right - pad - 54.0f, ar.top + 2.0f, r.right - pad, ar.top + 22.0f};
-                    box(badge, 10.0f, ms.playing ? theme::A(kAccent, isDark ? 0.22f : 0.16f) : kOff);
-                    const float bx = badge.left + 8.0f, by = badge.bottom - 5.0f;
-                    const float bh[3] = {ms.playing ? 5.0f : 3.0f, ms.playing ? 10.0f : 3.0f, ms.playing ? 7.0f : 3.0f};
-                    for (int i = 0; i < 3; ++i)
-                        box({bx + i * 3.5f, by - bh[i], bx + i * 3.5f + 2.0f, by}, 1.0f, ms.playing ? kAccent : kDim);
-                    txt(ms.playing ? L"Live" : L"Idle", fMicro.get(), {bx + 12.0f, badge.top, badge.right - 4.0f, badge.bottom}, ms.playing ? kAccent : kDim);
-                }
-
-                const float metaTop = ar.bottom + (compact ? 4.0f : 6.0f);
-                const float titleH = compact ? 16.0f : 19.0f;
-                const D2D1_RECT_F tr{r.left + pad, metaTop, r.right - pad, metaTop + titleH};
-                const D2D1_RECT_F sr{r.left + pad, metaTop + titleH, r.right - pad, metaTop + titleH + 15.0f};
-                if (ms.has) {
-                    txt(ms.title.empty() ? L"Now Playing" : ms.title, fMediaTitle.get(), tr, kText);
-                    if (!ms.artist.empty()) txt(ms.artist, fSub.get(), sr, kDim);
-                } else {
-                    txt(L"Nothing playing", fMediaTitle.get(), tr, theme::A(kText, 0.80f));
-                    txt(L"Play audio in any app", fSub.get(), sr, theme::A(kDim, 0.72f));
+                    const float orbD = 36.0f;
+                    const D2D1_RECT_F orbR{r.left + padX, r.top + padX, r.left + padX + orbD, r.top + padX + orbD};
+                    box(orbR, orbD / 2, kOff);
+                    glyph(0xE8D6, fIcon.get(), orbR, kDim);
+                    const float metaBot = r.bottom - padX;
+                    const float subH = 16.0f, titH = 19.0f;
+                    txt(L"Play audio in any app", fSub.get(), {r.left + padX, metaBot - subH, r.right - padX, metaBot}, theme::A(kDim, 0.72f));
+                    txt(L"Not Playing", fTitle.get(), {r.left + padX, metaBot - subH - titH, r.right - padX, metaBot - subH}, theme::A(kText, 0.85f));
                 }
                 break;
             }
             case Id::Prev: case Id::PlayPause: case Id::Next: {
                 auto const& ms = Playing();
                 if (!ms.has) break;
-                const wchar_t g = it.id == Id::Prev ? 0xE892 : it.id == Id::Next ? 0xE893 : (ms.playing ? 0xE769 : 0xE768);
-                glyph(g, it.id == Id::PlayPause ? fIconL.get() : fIcon.get(), r, theme::A(kText, on1 < 1 ? 0.35f : 1.0f));
-                break;
-            }
-            case Id::Dnd: case Id::Night: case Id::Dark: case Id::Mic:
-            case Id::Hotspot: case Id::Airplane: case Id::Snip: case Id::Cast: {
-                bool on = false;
-                wchar_t g = 0;
-                bool darkMark = false;
-                wchar_t const* label = L"";
-                switch (it.id) {
-                    case Id::Dnd: on = dnd; g = 0xE708; label = L"DND"; break;
-                    case Id::Night: on = night; g = 0xF08C; label = L"Night"; break;
-                    case Id::Dark: on = dark; darkMark = true; label = L"Dark"; break;
-                    case Id::Mic: on = micMuted; g = micMuted ? 0xEC54 : 0xE720; label = micMuted ? L"Muted" : L"Mic"; break;
-                    case Id::Hotspot: on = hotspotOn; g = 0xE704; label = L"Hotspot"; break;
-                    case Id::Airplane: on = (radios.HasWifi() || radios.HasBluetooth()) && !wifiOn && !btOn; g = 0xE709; label = L"Plane"; break;
-                    case Id::Snip: on = false; g = 0xE8C6; label = L"Snip"; break;
-                    case Id::Cast: on = false; g = 0xE7F4; label = L"Cast"; break;
-                    default: break;
-                }
-                const float cellH = r.bottom - r.top;
-                const float orbD = cellH < 40.0f ? kMiniOrbDense : kMiniOrb;
                 const float cx = (r.left + r.right) / 2;
-                const float orbTop = r.top + (cellH < 40.0f ? 1.0f : 2.0f);
-                drawOrb({cx - orbD / 2, orbTop, cx + orbD / 2, orbTop + orbD}, on, Enabled(it), g, darkMark, true);
-                txt(label, fMicro.get(), {r.left, orbTop + orbD + 1.0f, r.right, r.bottom}, theme::A(on ? kText : kDim, on1));
-                break;
-            }
-            case Id::DisplayTile:
-                txt(L"Display", fLabel.get(), {r.left + 14.0f, r.top + 6.0f, r.right - 64.0f, r.top + 23.0f}, kText);
-                if (bright >= 0)
-                    txt(std::to_wstring(bright) + L"%", fSubR.get(), {r.right - 64.0f, r.top + 6.0f, r.right - 14.0f, r.top + 23.0f}, kDim);
-                break;
-            case Id::SoundTile:
-                txt(L"Sound", fLabel.get(), {r.left + 14.0f, r.top + 6.0f, r.right - 88.0f, r.top + 23.0f}, kText);
-                if (speaker.Available()) {
-                    std::wstring volStr = muted ? L"Muted" : std::to_wstring(static_cast<int>(std::lround(volume * 100))) + L"%";
-                    txt(volStr, fSubR.get(), {r.right - 84.0f, r.top + 6.0f, r.right - 14.0f, r.top + 23.0f}, kDim);
+                const D2D1_COLOR_F ink = theme::A(kText, on1 < 1 ? 0.35f : 1.0f);
+                if (it.id == Id::Prev) {
+                    fillTriangle({cx, cy - 5}, {cx, cy + 5}, {cx - 8, cy}, ink);
+                    fillTriangle({cx + 8, cy - 5}, {cx + 8, cy + 5}, {cx, cy}, ink);
+                } else if (it.id == Id::Next) {
+                    fillTriangle({cx - 8, cy - 5}, {cx - 8, cy + 5}, {cx, cy}, ink);
+                    fillTriangle({cx, cy - 5}, {cx, cy + 5}, {cx + 8, cy}, ink);
+                } else if (ms.playing) {
+                    box({cx - 6, cy - 7, cx - 2, cy + 7}, 1.5f, ink);
+                    box({cx + 2, cy - 7, cx + 6, cy + 7}, 1.5f, ink);
+                } else {
+                    fillTriangle({cx - 5, cy - 7}, {cx - 5, cy + 7}, {cx + 7, cy}, ink);
                 }
                 break;
+            }
+            case Id::Dark: {
+                const float h = r.bottom - r.top;
+                const float orbD = h < 60.0f ? kCcOrbDense : kCcOrb;
+                const float pad = (h - orbD) / 2;
+                const D2D1_RECT_F orbR{r.left + pad, r.top + pad, r.left + pad + orbD, r.top + pad + orbD};
+                if (dark) {
+                    box(r, it.rad, ColorF(1, 1, 1, 0.96f));
+                    box(orbR, orbD / 2, ColorF(0, 0, 0, 0.08f));
+                    const D2D1_COLOR_F darkInk = ColorF(0.08f, 0.09f, 0.11f, 0.95f);
+                    drawHalfDisc(orbR, darkInk);
+                    twoLines(L"Dark Mode", L"On", {orbR.right + 10.0f, r.top, r.right - 12.0f, r.bottom}, darkInk, ColorF(0.08f, 0.09f, 0.11f, 0.55f));
+                } else {
+                    box(orbR, orbD / 2, kOff);
+                    theme::TileEdge(dc, D2D1::RoundedRect(orbR, orbD / 2, orbD / 2), hair);
+                    drawHalfDisc(orbR, kText);
+                    twoLines(L"Dark Mode", L"Off", {orbR.right + 10.0f, r.top, r.right - 12.0f, r.bottom}, kText, kDim);
+                }
+                break;
+            }
+            case Id::Night: case Id::Battery: {
+                const float h = r.bottom - r.top;
+                const float orbD = h < 60.0f ? kCcOrbDense : kCcOrb;
+                const float pad = (h - orbD) / 2;
+                const D2D1_RECT_F orbR{r.left + pad, r.top + pad, r.left + pad + orbD, r.top + pad + orbD};
+                if (it.id == Id::Night) {
+                    drawPillOrb(orbR, night, true, 0xF08C);
+                    twoLines(L"Night Light", night ? L"On" : L"Off", {orbR.right + 10.0f, r.top, r.right - 12.0f, r.bottom}, kText, kDim);
+                } else {
+                    wchar_t g = 0xE83E;
+                    if (battery.hasBattery) g = static_cast<wchar_t>((battery.ac ? 0xEBAB : 0xEBA0) + std::min(10, battery.percent / 10));
+                    const bool avail = Enabled(it);
+                    drawPillOrb(orbR, battery.hasBattery && battery.ac, avail, g);
+                    const std::wstring tit = battery.hasBattery ? (std::to_wstring(battery.percent) + L"%") : L"Power";
+                    std::wstring cap = battery.ac ? L"Plugged in" : L"Battery";
+                    switch (mode) {
+                        case svc::PowerMode::Efficiency: cap = L"Efficiency"; break;
+                        case svc::PowerMode::Balanced: cap = L"Balanced"; break;
+                        case svc::PowerMode::Performance: case svc::PowerMode::Max: cap = L"Performance"; break;
+                        default: break;
+                    }
+                    twoLines(tit, cap, {orbR.right + 10.0f, r.top, r.right - 12.0f, r.bottom}, theme::A(kText, on1), theme::A(kDim, on1));
+                }
+                break;
+            }
+            case Id::Dnd:
+                drawCircleIsland(r, dnd, Enabled(it), 0xE708);
+                break;
+            case Id::Mic:
+                drawCircleIsland(r, micMuted, Enabled(it), micMuted ? 0xEC54 : 0xE720);
+                break;
+            case Id::Hotspot:
+                drawCircleIsland(r, hotspotOn, Enabled(it), 0xE704);
+                break;
+            case Id::Airplane: {
+                const bool apOn = (radios.HasWifi() || radios.HasBluetooth()) && !wifiOn && !btOn;
+                drawCircleIsland(r, apOn, Enabled(it), 0xE709);
+                break;
+            }
+            case Id::Snip:
+                drawCircleIsland(r, false, Enabled(it), 0xE8C6);
+                break;
+            case Id::Cast:
+                drawCircleIsland(r, false, Enabled(it), 0xE7F4);
+                break;
+            case Id::DisplayTile: case Id::SoundTile: {
+                const bool isSound = it.id == Id::SoundTile;
+                const bool denseTile = (r.bottom - r.top) < 64.0f;
+                const D2D1_RECT_F lr = denseTile
+                    ? D2D1::RectF(r.left + 12.0f, r.top + 6.0f, r.right - 16.0f, r.top + 20.0f)
+                    : D2D1::RectF(r.left + 18.0f, r.top + 12.0f, r.right - 18.0f, r.top + 30.0f);
+                txt(isSound ? L"Sound" : L"Display", denseTile ? fSub.get() : fLabel.get(), lr, kText);
+                if (!isSound && drag == Id::Bright && bright >= 0) {
+                    txt(std::to_wstring(bright) + L"%", fSubR.get(), lr, kDim);
+                } else if (isSound && drag == Id::Vol && speaker.Available()) {
+                    const std::wstring volStr = muted ? L"Muted" : std::to_wstring(static_cast<int>(std::lround(volume * 100))) + L"%";
+                    txt(volStr, fSubR.get(), lr, kDim);
+                }
+                break;
+            }
             case Id::Bright: case Id::Vol: {
                 const bool isVol = it.id == Id::Vol;
                 const float f = isVol ? volume : std::clamp(bright / 100.0f, 0.0f, 1.0f);
                 const bool avail = !isVol || speaker.Available();
-                const float th = kSliderTrackH;
+                const bool dragging = drag == it.id;
+                const float th = dragging ? kCcTrackDragH : kCcTrackH;
                 const D2D1_RECT_F tr{r.left, cy - th / 2, r.right, cy + th / 2};
-                // Flanking icons outside the track.
                 const wchar_t leftG = isVol ? ((muted || volume <= 0.001f) ? 0xE74F : 0xE993) : 0xE706;
                 const wchar_t rightG = isVol ? 0xE995 : 0xE706;
-                glyph(leftG, fIconS.get(), {r.left - 24.0f, cy - 9.0f, r.left - 4.0f, cy + 9.0f}, theme::A(pal.textSoft, avail ? 0.85f : 0.40f));
-                glyph(rightG, isVol ? fIconS.get() : fIcon.get(), {r.right + 4.0f, cy - 9.0f, r.right + 22.0f, cy + 9.0f}, theme::A(pal.textSoft, avail ? 0.95f : 0.40f));
+                glyph(leftG, fIconS.get(), {r.left - 26.0f, cy - 9.0f, r.left - 6.0f, cy + 9.0f}, theme::A(pal.textSoft, avail ? 0.80f : 0.35f));
+                glyph(rightG, fIcon.get(), {r.right + 6.0f, cy - 9.0f, r.right + 24.0f, cy + 9.0f}, theme::A(pal.textSoft, avail ? 0.95f : 0.35f));
                 if (!avail) { box(tr, th / 2, theme::A(kOff, 0.5f)); break; }
 
-                box(tr, th / 2, kOff);
-                const float span = std::max(0.0f, (tr.right - tr.left) - kSliderThumbW);
-                const float thumbCx = tr.left + kSliderThumbW / 2 + f * span;
-                const D2D1_COLOR_F fillCol = isDark ? ColorF(1, 1, 1, 0.96f) : kAccent;
-                box({tr.left, tr.top, std::max(tr.left + th, thumbCx), tr.bottom}, th / 2, fillCol);
+                box(tr, th / 2, isDark ? kOff : ColorF(0, 0, 0, 0.12f));
+                const float wTrack = std::max(0.0f, tr.right - tr.left);
+                const float fillEnd = tr.left + std::max(th, f * wTrack);
+                const D2D1_RECT_F fillR{tr.left, tr.top, fillEnd, tr.bottom};
+                box(fillR, th / 2, ColorF(1, 1, 1, 0.96f));
+                if (!isDark) stroke(fillR, th / 2, ColorF(0, 0, 0, 0.10f));
 
-                const bool dragging = drag == it.id;
-                const float tw = dragging ? kSliderThumbDragW : kSliderThumbW;
-                const float kh = dragging ? kSliderThumbDragH : kSliderThumbH;
-                const D2D1_RECT_F pillR{thumbCx - tw / 2, cy - kh / 2, thumbCx + tw / 2, cy + kh / 2};
                 if (dragging) {
+                    const float tw = kSliderThumbDragW, kh = kSliderThumbDragH;
+                    const float kx = std::clamp(fillEnd, tr.left + tw / 2, tr.right - tw / 2);
+                    const D2D1_RECT_F pillR{kx - tw / 2, cy - kh / 2, kx + tw / 2, cy + kh / 2};
                     box(pillR, kh / 2, ColorF(1, 1, 1, isDark ? 0.34f : 0.62f));
                     stroke(pillR, kh / 2, ColorF(1, 1, 1, 0.92f), 1.5f);
-                } else {
-                    box(pillR, kh / 2, ColorF(1, 1, 1, 0.98f));
-                    if (!isDark) stroke(pillR, kh / 2, ColorF(0, 0, 0, 0.24f));
                 }
                 break;
             }
             case Id::OutRow: {
                 const float rad = (r.right - r.left) / 2;
-                box(r, rad, outsOpen ? ColorF(1, 1, 1, 0.98f) : kOff);
+                box(r, rad, outsOpen ? kAccent : kOff);
                 if (!outsOpen) theme::TileEdge(dc, D2D1::RoundedRect(r, rad, rad), hair);
-                else if (!isDark) stroke(r, rad, ColorF(0, 0, 0, 0.08f));
-                glyph(0xE7F5, fIconS.get(), r, theme::A(outsOpen ? kAccent : kText, on1));
+                glyph(0xE7F5, fIconS.get(), r, theme::A(outsOpen ? kOnAccent : kText, on1));
                 break;
             }
             case Id::Back: {
-                glyph(0xE72B, fIconS.get(), {r.left + kS1, r.top, r.left + kS1 + kS6, r.bottom}, kText);
+                glyph(0xE76B, fIconS.get(), {r.left + 8.0f, r.top, r.left + 26.0f, r.bottom}, kText);
                 const wchar_t* title = outsOpen ? L"Audio Output" : expand == Expand::Wifi ? L"Wi-Fi" : L"Bluetooth";
-                txt(title, fTitle.get(), {r.left + kS1 + kS6 + kS1, r.top, r.right - 4.0f, r.bottom}, kText);
+                txt(title, outsOpen ? fTitle.get() : fMenuTitle.get(), {r.left + 28.0f, r.top, r.right - 4.0f, r.bottom}, kText);
                 const size_t total = outsOpen ? outs.size() : expand == Expand::Wifi ? wifiRows.size() : btRows.size();
                 const size_t offset = outsOpen ? outOffset : listOffset, visible = outsOpen ? outVisible : listVisible;
                 if (outsOpen && visible && total > visible) {
@@ -2027,29 +2115,31 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 const bool wifi = expand == Expand::Wifi;
                 auto status = wifi ? svc::WifiStatus() : svc::BtStatus();
                 const bool loading = status.phase == svc::DiscoveryPhase::Loading || status.phase == svc::DiscoveryPhase::Connecting;
-                const wchar_t* label = status.phase == svc::DiscoveryPhase::Connecting ? L"Connecting"
-                    : loading ? L"Scanning"
-                    : (status.phase == svc::DiscoveryPhase::AccessDenied || status.phase == svc::DiscoveryPhase::Unavailable) ? L"Settings"
-                    : status.phase == svc::DiscoveryPhase::Failed ? L"Retry" : L"Refresh";
-                box(r, it.rad, kOff);
-                txt(label, fCap.get(), r, theme::A(kText, loading ? 0.45f : 1.0f));
+                const float rad = (r.right - r.left) / 2;
+                box(r, rad, kOff);
+                theme::TileEdge(dc, D2D1::RoundedRect(r, rad, rad), hair);
+                glyph(0xE72C, fIconS.get(), r, theme::A(kText, loading ? 0.45f : 1.0f));
                 break;
             }
-            case Id::RadioSettings:
-                box(r, it.rad, kOff);
-                txt(L"Settings", fCap.get(), r, kText);
+            case Id::RadioSettings: {
+                const float rad = (r.right - r.left) / 2;
+                box(r, rad, kOff);
+                theme::TileEdge(dc, D2D1::RoundedRect(r, rad, rad), hair);
+                glyph(0xE713, fIconS.get(), r, kText);
                 break;
+            }
             case Id::DeviceListTile: {
-                const float sepY = r.top + (outsOpen ? 39.0f : 58.0f);
-                box({r.left + 12.0f, sepY, r.right - 12.0f, sepY + hair}, 0, pal.line);
+                const float headH = (r.bottom - r.top) < 120.0f ? kCcMenuHeadHDense : kCcMenuHeadH;
+                const float sepY = r.top + (outsOpen ? 44.0f : headH);
+                box({r.left + 14.0f, sepY - hair, r.right - 14.0f, sepY}, 0, pal.line);
                 const size_t total = outsOpen ? outs.size() : expand == Expand::Wifi ? wifiRows.size() : btRows.size();
                 const size_t offset = outsOpen ? outOffset : listOffset, visible = outsOpen ? outVisible : listVisible;
                 if (visible && total > visible) {
-                    const float top = r.top + 40.0f + (outsOpen ? 0.0f : 20.0f);
-                    const float trackH = std::max(12.0f, r.bottom - 16.0f - top);
+                    const float top = sepY + (outsOpen ? 4.0f : 24.0f);
+                    const float trackH = std::max(12.0f, r.bottom - 14.0f - top);
                     const float thumbH = std::max(kThumbMin, trackH * visible / total);
                     const float thumbY = top + (trackH - thumbH) * offset / (total - visible);
-                    box({r.right - 8.0f, thumbY, r.right - 8.0f + kThumbW, thumbY + thumbH}, kThumbW / 2, kDim);
+                    box({r.right - 7.0f, thumbY, r.right - 7.0f + kThumbW, thumbY + thumbH}, kThumbW / 2, kDim);
                 }
                 if (!outsOpen) {
                     const bool wifi = expand == Expand::Wifi;
@@ -2069,52 +2159,42 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                         case svc::DiscoveryPhase::Unavailable: message = wifi ? L"Wi-Fi unavailable. Check Settings." : L"Bluetooth unavailable. Check Settings."; break;
                         case svc::DiscoveryPhase::Failed: message = L"Couldn't refresh. Try again."; break;
                     }
-                    txt(message, fSub.get(), {r.left + 12.0f, r.top + 38.0f, r.right - 12.0f, r.top + 58.0f}, kDim);
+                    txt(message, fSub.get(), {r.left + 16.0f, r.top + headH, r.right - 16.0f, r.top + headH + 22.0f}, kDim);
                 } else if (!total) {
                     txt(outsLoaded ? L"No audio outputs available" : L"Looking for audio outputs…",
-                        fSub.get(), {r.left + 12.0f, r.top + 42.0f, r.right - 12.0f, r.top + 64.0f}, kDim);
+                        fSub.get(), {r.left + 16.0f, r.top + 46.0f, r.right - 16.0f, r.top + 68.0f}, kDim);
                 }
                 break;
             }
             case Id::OutDev: case Id::WifiNet: case Id::BtDev: {
-                std::wstring name, sub;
-                bool mark = false;
                 const size_t have = it.id == Id::OutDev ? outs.size() : it.id == Id::WifiNet ? wifiRows.size() : btRows.size();
                 if (static_cast<size_t>(it.arg) >= have) break;
-                if (it.id == Id::OutDev) { name = outs[it.arg].name; mark = outs[it.arg].isDefault; }
-                else if (it.id == Id::WifiNet) {
+                if (it.id == Id::OutDev) {
+                    const bool mark = outs[it.arg].isDefault;
+                    const float markL = r.right - 26.0f;
+                    txt(outs[it.arg].name, mark ? fLabel.get() : fRow.get(), {r.left + 8.0f, r.top, markL - 6.0f, r.bottom}, mark ? kText : kDim);
+                    if (mark) glyph(0xE73E, fIconS.get(), {markL, r.top, r.right - 4.0f, r.bottom}, kAccent);
+                } else if (it.id == Id::WifiNet) {
                     auto const& n = wifiRows[it.arg];
-                    name = n.ssid; mark = n.connected;
-                    sub = n.pending ? L"Connecting…" : n.connected ? L"Connected" : n.profileName.empty() ? L"Set up" : n.secure ? L"Secured" : L"Open";
-                    for (int bar = 0; bar < 4; ++bar) {
-                        const float left = r.left + 8.0f + bar * 3.5f;
-                        box({left, cy + 6.0f - (bar + 1) * 3.0f, left + 2.0f, cy + 6.0f}, 0,
-                            bar < n.bars ? kText : theme::A(kDim, 0.30f));
-                    }
+                    const float cD = 28.0f;
+                    const D2D1_RECT_F cR{r.left + 6.0f, cy - cD / 2, r.left + 6.0f + cD, cy + cD / 2};
+                    box(cR, cD / 2, n.connected ? kAccent : kOff);
+                    const wchar_t sg = n.bars <= 1 ? 0xE872 : n.bars == 2 ? 0xE873 : n.bars == 3 ? 0xE874 : 0xE701;
+                    glyph(sg, fIconS.get(), cR, n.connected ? kOnAccent : kText);
+                    const float rightPad = n.pending ? 86.0f : (!n.connected && n.secure) ? 30.0f : 12.0f;
+                    txt(n.ssid, n.connected ? fLabel.get() : fRow.get(), {cR.right + 10.0f, r.top, r.right - rightPad, r.bottom}, n.connected ? kText : kDim);
+                    if (n.pending) txt(L"Connecting…", fSubR.get(), {r.right - 84.0f, r.top, r.right - 10.0f, r.bottom}, kDim);
+                    else if (!n.connected && n.secure) glyph(0xE72E, fIconS.get(), {r.right - 28.0f, r.top, r.right - 8.0f, r.bottom}, kDim);
                 } else {
                     auto const& d = btRows[it.arg];
-                    name = d.name; mark = d.connected;
-                    sub = d.pending ? L"Connecting…" : d.connected ? (d.audio && !d.audioDefault ? L"Switch to" : L"Connected") : d.audio ? L"Connect" : L"Paired";
+                    const float cD = 28.0f;
+                    const D2D1_RECT_F cR{r.left + 6.0f, cy - cD / 2, r.left + 6.0f + cD, cy + cD / 2};
+                    box(cR, cD / 2, d.connected ? kAccent : kOff);
+                    glyph(d.audio ? 0xE7F6 : 0xE702, fIconS.get(), cR, d.connected ? kOnAccent : kText);
+                    const wchar_t* stStr = d.pending ? L"Connecting…" : d.connected ? (d.audio && !d.audioDefault ? L"Switch to" : L"Connected") : L"";
+                    txt(d.name, d.connected ? fLabel.get() : fRow.get(), {cR.right + 10.0f, r.top, stStr[0] ? r.right - 88.0f : r.right - 10.0f, r.bottom}, d.connected ? kText : kDim);
+                    if (stStr[0]) txt(stStr, fSubR.get(), {r.right - 86.0f, r.top, r.right - 10.0f, r.bottom}, kDim);
                 }
-                const float markL = r.right - 26.0f;
-                txt(name, fSub.get(), {r.left + (it.id == Id::WifiNet ? 26.0f : 8.0f), r.top, sub.empty() ? markL : markL - 82.0f, r.bottom}, mark ? kText : kDim);
-                if (!sub.empty()) txt(sub, fSubR.get(), {markL - 80.0f, r.top, markL - 4.0f, r.bottom}, kDim);
-                if (mark) glyph(0xE73E, fIconS.get(), {markL, r.top, r.right - 4.0f, r.bottom}, kAccent);
-                break;
-            }
-            case Id::Battery: {
-                wchar_t g = 0xE83E;
-                if (battery.hasBattery) g = static_cast<wchar_t>((battery.ac ? 0xEBAB : 0xEBA0) + std::min(10, battery.percent / 10));
-                glyph(g, fIcon.get(), {r.left + 12.0f, r.top, r.left + 32.0f, r.bottom}, theme::A(kText, on1));
-                std::wstring cap = battery.ac ? L"Plugged in" : L"Battery";
-                switch (mode) {
-                    case svc::PowerMode::Efficiency: cap = L"Efficiency"; break;
-                    case svc::PowerMode::Balanced: cap = L"Balanced"; break;
-                    case svc::PowerMode::Performance: case svc::PowerMode::Max: cap = L"Performance"; break;
-                    default: break;
-                }
-                const std::wstring line = battery.hasBattery ? (std::to_wstring(battery.percent) + L"% · " + cap) : cap;
-                txt(line, fLabel.get(), {r.left + 36.0f, r.top, r.right - 10.0f, r.bottom}, kText);
                 break;
             }
             case Id::Settings: glyph(0xE713, fIcon.get(), r, kText); break;
@@ -2122,9 +2202,9 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
             case Id::Power: {
                 if (powerOpen) {
                     const float rad = (r.right - r.left) / 2;
-                    box(r, rad, ColorF(1, 1, 1, 0.98f));
+                    box(r, rad, kAccent);
                 }
-                glyph(0xE7E8, fIcon.get(), r, powerOpen ? kAccent : kText);
+                glyph(0xE7E8, fIcon.get(), r, powerOpen ? kOnAccent : kText);
                 break;
             }
             case Id::PowSleep: case Id::PowRestart: case Id::PowShut:
@@ -2142,7 +2222,8 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
             float rad = it.rad;
             if (it.id == Id::Bright || it.id == Id::Vol) {
                 const float fcy = (fr.top + fr.bottom) / 2;
-                fr = {fr.left, fcy - kSliderThumbH / 2 - 2.0f, fr.right, fcy + kSliderThumbH / 2 + 2.0f};
+                const float halfH = ((drag == it.id) ? kCcTrackDragH : kCcTrackH) / 2 + 2.0f;
+                fr = {fr.left, fcy - halfH, fr.right, fcy + halfH};
                 rad = (fr.bottom - fr.top) / 2;
             }
             const float o = kFocusGap + kFocusRing / 2;
@@ -2248,17 +2329,17 @@ void ControlCenter::Impl::BuildFonts() {
     mk(fTitle, ui::kFontText, SB, ui::kBody, L, M);
     mk(fSub, ui::kFontText, R, ui::kCaption, L, M);
     mk(fSubR, ui::kFontText, R, ui::kCaption, T, M);
-    mk(fBatt, ui::kFontText, SB, ui::kBody, L, M);
     mk(fIcon, ui::kFontIcons, R, ui::kIcon, C, M);
     mk(fIconS, ui::kFontIcons, R, ui::kIconSmall, C, M);
-    mk(fIconL, ui::kFontIcons, R, 18.0f, C, M);
+    mk(fIconOrb, ui::kFontIcons, R, 18.0f, C, M);
+    mk(fIconL, ui::kFontIcons, R, 20.0f, C, M);
     mk(fCap, ui::kFontText, R, ui::kCaption, C, M);
-    mk(fTime, ui::kFontDisplay, SB, ui::kHeading, L, M);
+    mk(fTime, ui::kFontDisplay, SB, 17.0f, L, M);
     mk(fDate, ui::kFontText, R, ui::kCaption, L, N);
     mk(fBtn, ui::kFontText, SB, ui::kBody, C, M);
-    mk(fLabel, ui::kFontText, SB, 12.5f, L, M);
-    mk(fMicro, ui::kFontText, SB, 10.5f, C, M);
-    mk(fMediaTitle, ui::kFontText, SB, 13.0f, L, M);
+    mk(fLabel, ui::kFontText, SB, 13.0f, L, M);
+    mk(fRow, ui::kFontText, R, 13.0f, L, M);
+    mk(fMenuTitle, ui::kFontText, SB, 15.0f, L, M);
 }
 
 wuc::CompositionBrush ControlCenter::Impl::NoiseBrush(int w, int h) {
@@ -2348,10 +2429,6 @@ void ControlCenter::Impl::BuildVisuals() {
     hv.Shapes().Append(hs);
     pill.Children().InsertAtTop(hv);
     hvShown = false;
-
-    fx = comp.CreateContainerVisual();
-    fx.RelativeSizeAdjustment({1, 1});
-    pill.Children().InsertAtTop(fx);
 }
 
 // ---------------------------------------------------------------------------------------------
