@@ -179,9 +179,10 @@ int wmain(int argc, wchar_t** argv) {
             nc.Open();
             Pump(900);
         }
-        // Ids are the order of the enum in control_center.cpp: WifiText 3, OutRow 15, Power 28.
+        // Ids are the order of the enum in control_center.cpp: WifiText 3, BtText 4, OutRow 15, Power 28.
         auto click = [&](int id) { PostMessageW(cc.Hwnd(), WM_APP + 30, id, 0); };
         if (scene == L"wifi") { click(3); Pump(3500); }
+        else if (scene == L"bt") { click(4); Pump(3500); }
         else if (scene == L"out") { click(15); Pump(1200); }
         else if (scene == L"power") { click(28); Pump(1200); }
         else if (scene == L"tab3") {

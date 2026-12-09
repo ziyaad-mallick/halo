@@ -754,7 +754,8 @@ void Halo::ApplySettings(bool themeFlipped) {
     m_cfg = halo::settings::Get();
     auto const& c = m_cfg;
     auto glass = [](Surface const& g) { return std::make_tuple(g.opacity, g.blur, g.hasTint, g.tint); };
-    const bool look = themeFlipped || prev.theme != c.theme || prev.accent != c.accent;
+    const bool look = themeFlipped || prev.theme != c.theme || prev.accent != c.accent ||
+                      prev.glass != c.glass || prev.contrast != c.contrast;
     const bool h2Changed = prev.halo2 != c.halo2;
     const bool dockChanged = h2Changed || prev.developerMode != c.developerMode || look || glass(prev.taskbar) != glass(c.taskbar) || prev.reduceMotion != c.reduceMotion ||
                              prev.taskbar.iconSize != c.taskbar.iconSize || prev.taskbar.magnification != c.taskbar.magnification ||

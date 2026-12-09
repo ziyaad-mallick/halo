@@ -51,6 +51,21 @@ constexpr float kFileIcon = 16;   // a file's icon in a row
 constexpr float kAppIcon = 44;    // an app's icon in the grid
 constexpr float kWidgetH = 72;    // a widget card on Start
 
+// Tahoe Control Center floating islands (logical px).
+constexpr float kIslandGap = 10, kIslandGapDense = 6;
+constexpr float kIslandRadius = 24, kMediaRadius = 26;
+constexpr float kIslandPad = kS3;
+constexpr float kClockH = 40, kClockHDense = 32;
+constexpr float kHeroPillH = 66, kHeroPillHDense = 56;
+constexpr float kHeroOrb = 38, kHeroOrbDense = 32;
+constexpr float kUtilH = 106, kUtilHDense = 84;
+constexpr float kMiniOrb = 30, kMiniOrbDense = 22;
+constexpr float kSliderIslandH = 58, kSliderIslandHDense = 48;
+constexpr float kSliderTrackH = 6;
+constexpr float kSliderThumbW = 16, kSliderThumbH = 10;
+constexpr float kSliderThumbDragW = 30, kSliderThumbDragH = 18;
+constexpr float kFooterH = 44, kFooterHDense = 38;
+
 // Notification Center: compact floating cards, a quiet heading, then a calendar widget.
 constexpr float kNotificationWidth = kPanelW, kNotificationEdge = kS4;
 constexpr float kNotificationPad = kS4, kNotificationGap = kS3;

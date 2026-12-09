@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 import subprocess
 root=Path(__file__).resolve().parents[1]
@@ -22,7 +23,7 @@ int main() {
 }
 '''
 cpp=out/'radio-settings-repro.cpp'; cpp.write_text(code,encoding='utf-8')
-compiler=root/'toolchain/audit-download/llvm-mingw-20250709-ucrt-x86_64/bin/clang++.exe'
+compiler=Path(os.environ['HALO_CXX']) if os.environ.get('HALO_CXX') else root/'toolchain/audit-download/llvm-mingw-20250709-ucrt-x86_64/bin/clang++.exe'
 exe=out/'radio-settings-repro.exe'
 subprocess.run([str(compiler),'-std=c++23','-static',str(cpp),'-o',str(exe)],check=True)
 subprocess.run([str(exe)],check=True)

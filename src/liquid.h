@@ -18,6 +18,8 @@
 #include <d2d1effects.h>
 #include <algorithm>
 #include <cmath>
+#include <map>
+#include <utility>
 #include <vector>
 #include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Graphics.DirectX.h>
@@ -82,10 +84,16 @@ inline wuc::CompositionBrush Backdrop(wuc::Compositor const& comp) {
 
 // A nine-grid surface for a rounded rect of corner `radius` px: `alpha(dist, nx, ny)` for each pixel, where `dist` is
 // how far inside the edge it lies (px) and (nx, ny) the outward normal there. Premultiplied white.
+// `maxHalfExtent` (<= min(w, h) / 2) keeps 2 * inset < min(w, h) on tight stadium capsules and circles.
 template <class F>
 wuc::CompositionNineGridBrush RingBrush(wuc::Compositor const& comp, wuc::CompositionGraphicsDevice const& gdev, float radius,
-                                        float reach, F alpha) {
-    const int inset = static_cast<int>(std::ceil(std::max(radius, reach))) + 1;
+                                        float reach, float maxHalfExtent, F alpha) {
+    const float limit = maxHalfExtent > 0 ? std::max(1.0f, maxHalfExtent - 1.0f) : 1e6f;
+    const float effRadius = std::min(radius, limit);
+    const float effReach = std::min(reach, limit);
+    const int inset = maxHalfExtent > 0
+        ? std::max(1, static_cast<int>(std::floor(std::max(effRadius, effReach))))
+        : static_cast<int>(std::ceil(std::max(effRadius, effReach))) + 1;
     const int n = 2 * inset + 2;
     std::vector<uint32_t> px(static_cast<size_t>(n) * n);
     for (int y = 0; y < n; ++y)
@@ -93,11 +101,11 @@ wuc::CompositionNineGridBrush RingBrush(wuc::Compositor const& comp, wuc::Compos
             const float fx = x + 0.5f, fy = y + 0.5f;
             // In a corner square, the corner's centre gives the normal and the distance to the edge; elsewhere the
             // nearest straight side does.
-            const float cx = std::clamp(fx, radius, n - radius), cy = std::clamp(fy, radius, n - radius);
+            const float cx = std::clamp(fx, effRadius, n - effRadius), cy = std::clamp(fy, effRadius, n - effRadius);
             float dx = fx - cx, dy = fy - cy, dist, nx, ny;
             if (dx != 0 && dy != 0) {
                 const float len = std::sqrt(dx * dx + dy * dy);
-                dist = radius - len;
+                dist = effRadius - len;
                 nx = dx / len; ny = dy / len;
             } else {
                 const float l = fx, r = n - fx, t = fy, b = n - fy;
@@ -139,6 +147,12 @@ wuc::CompositionNineGridBrush RingBrush(wuc::Compositor const& comp, wuc::Compos
     return grid;
 }
 
+template <class F>
+wuc::CompositionNineGridBrush RingBrush(wuc::Compositor const& comp, wuc::CompositionGraphicsDevice const& gdev, float radius,
+                                        float reach, F alpha) {
+    return RingBrush(comp, gdev, radius, reach, 0.0f, std::move(alpha));
+}
+
 // The bezel and the specular rim for glass of corner `radius` px at `scale` (device px per logical px), sized
 // relative to their parent. Empty unless the look is liquid. Insert it above the tint and noise, below the content.
 inline wuc::ContainerVisual Layer(wuc::Compositor const& comp, wuc::CompositionGraphicsDevice const& gdev, float radius, float scale) {
@@ -170,14 +184,100 @@ inline wuc::ContainerVisual Layer(wuc::Compositor const& comp, wuc::CompositionG
         rim.RelativeSizeAdjustment({1, 1});
         rim.Brush(RingBrush(comp, gdev, radius, glow, [&](float d, float nx, float ny) {
             const float dot = nx * lx + ny * ly;
-            const float lit = 0.18f + 0.82f * std::pow(std::max(0.0f, dot), 1.6f) + 0.5f * std::pow(std::max(0.0f, -dot), 2.0f);
+            const float lit = 0.24f + 0.76f * std::pow(std::max(0.0f, dot), 1.6f) + 0.5f * std::pow(std::max(0.0f, -dot), 2.0f);
             const float line = d < edge ? 1.0f : std::max(0.0f, 1 - (d - edge));  // 1 px antialiased fall-off
             const float g = std::max(0.0f, 1 - d / glow);
-            return lit * (line * (dark ? 0.62f : 0.9f) + g * g * 0.10f);
+            return lit * (line * (dark ? 0.66f : 0.9f) + g * g * 0.10f);
         }));
         layer.Children().InsertAtTop(rim);
     } catch (...) {}
     return layer;
 }
+
+// Shared multi-island liquid glass resources: 2 EffectFactory instances total across N floating islands,
+// with NineGrid bezel/rim brushes cached per rounded (radiusPx, maxHalfPx) geometry.
+struct Material {
+    wuc::CompositionBrush backdrop{nullptr};
+    wuc::CompositionBrush bezelSrc{nullptr};
+    struct Pair {
+        wuc::CompositionNineGridBrush bezelMask{nullptr}, specRim{nullptr};
+    };
+    std::map<std::pair<int, int>, Pair> rings;
+    bool dark = true;
+    float scale = 1.0f;
+
+    void Init(wuc::Compositor const& comp, float s) {
+        Reset();
+        scale = s;
+        dark = halo::theme::Dark();
+        backdrop = Backdrop(comp);
+        if (On()) {
+            try {
+                bezelSrc = Graded(comp, 1.7f, dark ? 1.35f : 1.12f, dark ? 0.03f : 0.05f);
+            } catch (...) {
+                bezelSrc = nullptr;
+            }
+        }
+    }
+
+    wuc::ContainerVisual MakeLayer(wuc::Compositor const& comp, wuc::CompositionGraphicsDevice const& gdev,
+                                   float wPx, float hPx, float radPx) {
+        if (!On() || !gdev || wPx < 4 || hPx < 4) return nullptr;
+        const float maxHalf = std::min(wPx, hPx) * 0.5f;
+        const float effRad = std::clamp(radPx, 1.0f, std::max(1.0f, maxHalf - 1.0f));
+        const std::pair<int, int> key{static_cast<int>(std::lround(effRad)), static_cast<int>(std::lround(maxHalf))};
+        auto it = rings.find(key);
+        if (it == rings.end()) {
+            Pair pair;
+            const float depth = std::min(14 * scale, std::max(2.0f, maxHalf - 1.0f));
+            const float glow = std::min(7 * scale, std::max(2.0f, maxHalf - 1.0f));
+            const float lx = -0.70710678f, ly = -0.70710678f, edge = 1.5f * scale;
+            try {
+                pair.bezelMask = RingBrush(comp, gdev, effRad, depth, maxHalf, [&](float d, float, float) {
+                    const float t = 1 - d / depth;
+                    return t <= 0 ? 0.0f : 0.85f * t * t;
+                });
+            } catch (...) {}
+            try {
+                pair.specRim = RingBrush(comp, gdev, effRad, glow, maxHalf, [&](float d, float nx, float ny) {
+                    const float dot = nx * lx + ny * ly;
+                    const float lit = 0.24f + 0.76f * std::pow(std::max(0.0f, dot), 1.6f) + 0.5f * std::pow(std::max(0.0f, -dot), 2.0f);
+                    const float line = d < edge ? 1.0f : std::max(0.0f, 1 - (d - edge));
+                    const float g = std::max(0.0f, 1 - d / glow);
+                    return lit * (line * (dark ? 0.66f : 0.9f) + g * g * 0.10f);
+                });
+            } catch (...) {}
+            it = rings.emplace(key, std::move(pair)).first;
+        }
+        auto layer = comp.CreateContainerVisual();
+        layer.RelativeSizeAdjustment({1, 1});
+        if (bezelSrc && it->second.bezelMask) {
+            try {
+                auto mask = comp.CreateMaskBrush();
+                mask.Source(bezelSrc);
+                mask.Mask(it->second.bezelMask);
+                auto bezel = comp.CreateSpriteVisual();
+                bezel.RelativeSizeAdjustment({1, 1});
+                bezel.Brush(mask);
+                layer.Children().InsertAtTop(bezel);
+            } catch (...) {}
+        }
+        if (it->second.specRim) {
+            try {
+                auto rim = comp.CreateSpriteVisual();
+                rim.RelativeSizeAdjustment({1, 1});
+                rim.Brush(it->second.specRim);
+                layer.Children().InsertAtTop(rim);
+            } catch (...) {}
+        }
+        return layer;
+    }
+
+    void Reset() {
+        rings.clear();
+        bezelSrc = nullptr;
+        backdrop = nullptr;
+    }
+};
 
 }  // namespace halo::liquid
