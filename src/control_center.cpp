@@ -53,11 +53,11 @@ using D2D1::ColorF;
 namespace halo {
 namespace {
 
-// Geometry, all from tokens.h: compact 254 px 4-column module grid with Tahoe proportions (4*56 + 3*10).
+// Geometry, all from tokens.h: 380 x 550 px 2-half / 4-cell Tahoe module grid (1:1.45 ratio, 12 px gaps).
 // The window keeps motion::kPad of empty margin on every side so shadows and springs never clip;
 // everything below is in panel coordinates (logical px).
 constexpr float kW = ui::kCcW;
-constexpr float kTitleLine = 15.0f, kCaptionLine = 13.0f;
+constexpr float kTitleLine = 17.5f, kCaptionLine = 15.0f;
 constexpr float kMaxH = 900, kMargin = ui::kS2;
 constexpr float kHomeH = ui::kCcTopH + ui::kCcGap + (2 * ui::kCcRow + ui::kCcGap) + ui::kCcGap + (3 * ui::kCcRow + 2 * ui::kCcGap) + ui::kCcGap + 2 * ui::kCcSliderH + ui::kCcGap;
 
@@ -1312,19 +1312,19 @@ void ControlCenter::Impl::Layout() {
         const float targetH = std::min(MaxH(), dense ? denseHomeH : kHomeH);
         const float tileH = std::min(MaxH(), std::max(targetH, headH + statusH + shownRows * menuRowH + padB));
         add(Id::DeviceListTile, {x0, 0, x1, tileH}, 0, rad);
-        add(Id::Back, {x0 + 6.0f, 6.0f, 128.0f, headH - 6.0f}, 0, (headH - 12.0f) / 2);
-        const float swW = 38.0f, swH = 22.0f, actD = 26.0f;
-        const float swRight = x1 - 12.0f, swLeft = swRight - swW;
+        add(Id::Back, {x0 + 8.0f, 8.0f, 168.0f, headH - 8.0f}, 0, (headH - 16.0f) / 2);
+        const float swW = 42.0f, swH = 24.0f, actD = 30.0f;
+        const float swRight = x1 - 16.0f, swLeft = swRight - swW;
         const float cyH = headH / 2;
         add(expand == Expand::Wifi ? Id::Wifi : Id::Bluetooth, {swLeft, cyH - swH / 2, swRight, cyH + swH / 2}, 0, swH / 2);
-        const float setRight = swLeft - 8.0f, setLeft = setRight - actD;
+        const float setRight = swLeft - 10.0f, setLeft = setRight - actD;
         add(Id::RadioSettings, {setLeft, cyH - actD / 2, setRight, cyH + actD / 2}, 0, actD / 2);
-        const float refRight = setLeft - 5.0f, refLeft = refRight - actD;
+        const float refRight = setLeft - 6.0f, refLeft = refRight - actD;
         add(Id::DiscoveryAction, {refLeft, cyH - actD / 2, refRight, cyH + actD / 2}, 0, actD / 2);
         const float rowTop = headH + statusH;
         for (size_t rIdx = 0; rIdx < listVisible; ++rIdx) {
             const float top = rowTop + rIdx * menuRowH;
-            add(expand == Expand::Wifi ? Id::WifiNet : Id::BtDev, {x0 + 6.0f, top, x1 - 6.0f, top + menuRowH}, static_cast<int>(listOffset + rIdx), 10.0f);
+            add(expand == Expand::Wifi ? Id::WifiNet : Id::BtDev, {x0 + 8.0f, top, x1 - 8.0f, top + menuRowH}, static_cast<int>(listOffset + rIdx), 12.0f);
         }
         height = std::min(tileH, MaxH());
         return;
@@ -1393,11 +1393,11 @@ void ControlCenter::Impl::Layout() {
         advanceGap();
         const float half = (kW - g) / 2;
         const float colW = cfg().showMedia ? half : kW;
-        const float orbInY = (row - orb) / 2, orbInX = 9.0f;
+        const float orbInY = (row - orb) / 2, orbInX = 12.0f;
         auto heroPill = [&](float top, Id pillId, Id orbId, Id textId) {
             add(pillId, {x0, top, colW, top + row}, 0, row / 2);
             add(orbId, {x0 + orbInX, top + orbInY, x0 + orbInX + orb, top + orbInY + orb}, 0, orb / 2);
-            add(textId, {x0 + orbInX + orb + 4.0f, top + 6.0f, colW - 6.0f, top + row - 6.0f}, 0, (row - 12.0f) / 2);
+            add(textId, {x0 + orbInX + orb + 4.0f, top + 6.0f, colW - 8.0f, top + row - 6.0f}, 0, (row - 12.0f) / 2);
         };
         heroPill(y, Id::WifiPill, Id::Wifi, Id::WifiText);
         heroPill(y + row + g, Id::BtPill, Id::Bluetooth, Id::BtText);
@@ -1406,10 +1406,10 @@ void ControlCenter::Impl::Layout() {
             const float mx = half + g;
             add(Id::MediaTile, {mx, y, x1, y + heroH}, 0, rad);
             if (Playing().has) {
-                const float btnW = dense ? 28.0f : 32.0f, btnH = dense ? 22.0f : 24.0f, btnGap = 4.0f;
+                const float btnW = dense ? 34.0f : 42.0f, btnH = dense ? 24.0f : 28.0f, btnGap = 6.0f;
                 const float totalW = 3 * btnW + 2 * btnGap;
                 const float bx = mx + (x1 - mx - totalW) / 2;
-                const float by = y + heroH - (dense ? 6.0f : 8.0f) - btnH;
+                const float by = y + heroH - (dense ? 7.0f : 10.0f) - btnH;
                 add(Id::Prev, {bx, by, bx + btnW, by + btnH}, 0, btnH / 2);
                 add(Id::PlayPause, {bx + btnW + btnGap, by, bx + 2 * btnW + btnGap, by + btnH}, 0, btnH / 2);
                 add(Id::Next, {bx + 2 * (btnW + btnGap), by, bx + totalW, by + btnH}, 0, btnH / 2);
@@ -1420,19 +1420,19 @@ void ControlCenter::Impl::Layout() {
 
     if (showToggles) {
         advanceGap();
-        const float c = row;
-        const float pillW = kW - 2 * c - 2 * g;
-        add(Id::Dark, {x0, y, x0 + pillW, y + c}, 0, c / 2);
-        add(Id::Dnd, {x0 + pillW + g, y, x0 + pillW + g + c, y + c}, 0, c / 2);
-        add(Id::Mic, {x1 - c, y, x1, y + c}, 0, c / 2);
-        const float r4 = y + c + g;
-        add(Id::Hotspot, {x0, r4, x0 + c, r4 + c}, 0, c / 2);
-        add(Id::Airplane, {x0 + c + g, r4, x0 + 2 * c + g, r4 + c}, 0, c / 2);
-        add(Id::Night, {x0 + 2 * (c + g), r4, x1, r4 + c}, 0, c / 2);
-        const float r5 = y + 2 * (c + g);
-        add(Id::Battery, {x0, r5, x0 + pillW, r5 + c}, 0, c / 2);
-        add(Id::Snip, {x0 + pillW + g, r5, x0 + pillW + g + c, r5 + c}, 0, c / 2);
-        add(Id::Cast, {x1 - c, r5, x1, r5 + c}, 0, c / 2);
+        const float half = (kW - g) / 2;
+        const float cellW = (half - g) / 2;
+        add(Id::Dark, {x0, y, x0 + half, y + row}, 0, row / 2);
+        add(Id::Dnd, {half + g, y, half + g + cellW, y + row}, 0, row / 2);
+        add(Id::Mic, {x1 - cellW, y, x1, y + row}, 0, row / 2);
+        const float r4 = y + row + g;
+        add(Id::Hotspot, {x0, r4, x0 + cellW, r4 + row}, 0, row / 2);
+        add(Id::Airplane, {cellW + g, r4, half, r4 + row}, 0, row / 2);
+        add(Id::Night, {half + g, r4, x1, r4 + row}, 0, row / 2);
+        const float r5 = y + 2 * (row + g);
+        add(Id::Battery, {x0, r5, x0 + half, r5 + row}, 0, row / 2);
+        add(Id::Snip, {half + g, r5, half + g + cellW, r5 + row}, 0, row / 2);
+        add(Id::Cast, {x1 - cellW, r5, x1, r5 + row}, 0, row / 2);
         y += togglesH;
     }
 
@@ -1440,7 +1440,7 @@ void ControlCenter::Impl::Layout() {
         advanceGap();
         add(Id::DisplayTile, {x0, y, x1, y + sliderH}, 0, rad);
         const float cy = y + std::round(sliderH * 0.66f);
-        add(Id::Bright, {x0 + 34.0f, cy - 10.0f, x1 - 34.0f, cy + 10.0f}, 0, 10.0f);
+        add(Id::Bright, {x0 + 42.0f, cy - 11.0f, x1 - 42.0f, cy + 11.0f}, 0, 11.0f);
         y += sliderH;
     }
 
@@ -1448,10 +1448,10 @@ void ControlCenter::Impl::Layout() {
         advanceGap();
         add(Id::SoundTile, {x0, y, x1, y + sliderH}, 0, rad);
         const float cy = y + std::round(sliderH * 0.66f);
-        const float outD = dense ? 22.0f : 24.0f;
-        const float outLeft = x1 - 12.0f - outD;
-        add(Id::OutRow, {outLeft, cy - outD / 2, x1 - 12.0f, cy + outD / 2}, 0, outD / 2);
-        add(Id::Vol, {x0 + 34.0f, cy - 10.0f, outLeft - 30.0f, cy + 10.0f}, 0, 10.0f);
+        const float outD = dense ? 24.0f : 28.0f;
+        const float outLeft = x1 - 14.0f - outD;
+        add(Id::OutRow, {outLeft, cy - outD / 2, x1 - 14.0f, cy + outD / 2}, 0, outD / 2);
+        add(Id::Vol, {x0 + 42.0f, cy - 11.0f, outLeft - 38.0f, cy + 11.0f}, 0, 11.0f);
         y += sliderH;
 
         if (outsOpen) {
@@ -1834,10 +1834,10 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
         glyph(g, fIconOrb.get(), r, theme::A(on ? kAccent : kText, a));
     };
 
-    // Standalone circle toggle island: ON = whole circle accent + kOnAccent; OFF = bare glyph on glass.
+    // Standalone circle/capsule toggle island: ON = whole island accent + kOnAccent; OFF = bare glyph on glass.
     auto drawCircleIsland = [&](D2D1_RECT_F r, bool on, bool avail, wchar_t g) {
         const float rad = std::min(r.right - r.left, r.bottom - r.top) / 2;
-        const bool denseCircle = (r.bottom - r.top) < 53.0f;
+        const bool denseCircle = (r.bottom - r.top) < 58.0f;
         if (on) box(r, rad, avail ? kAccent : theme::A(kAccent, 0.35f));
         const D2D1_COLOR_F ink = on ? (avail ? kOnAccent : theme::A(kOnAccent, 0.65f))
                                     : (avail ? kText : theme::A(kText, 0.35f));
@@ -1880,8 +1880,8 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 lastMin = now.wMinute;
                 GetTimeFormatEx(LOCALE_NAME_USER_DEFAULT, TIME_NOSECONDS | TIME_NOTIMEMARKER, &now, nullptr, tb, 32);
                 GetDateFormatEx(LOCALE_NAME_USER_DEFAULT, 0, &now, L"ddd, d MMM", db, 64, nullptr);
-                txt(tb, fTime.get(), {r.left + 12.0f, r.top, r.right, r.bottom}, kText);
-                txt(db, fSubR.get(), {r.left, r.top, r.right - 12.0f, r.bottom}, kDim);
+                txt(tb, fTime.get(), {r.left + 14.0f, r.top, r.right, r.bottom}, kText);
+                txt(db, fSubR.get(), {r.left, r.top, r.right - 14.0f, r.bottom}, kDim);
                 break;
             }
             case Id::WifiPill: case Id::BtPill:
@@ -1894,7 +1894,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                     const float tr = (r.bottom - r.top) / 2;
                     box(r, tr, theme::A(on ? kAccent : kOff, avail ? 1.0f : 0.40f));
                     if (!on && avail) theme::TileEdge(dc, D2D1::RoundedRect(r, tr, tr), hair);
-                    const float kd = 18.0f, pad = 2.0f;
+                    const float kd = 20.0f, pad = 2.0f;
                     const float kx = on ? (r.right - pad - kd) : (r.left + pad);
                     const D2D1_RECT_F kr{kx, cy - kd / 2, kx + kd, cy + kd / 2};
                     box(kr, kd / 2, ColorF(1, 1, 1, avail ? 0.98f : 0.65f));
@@ -1918,17 +1918,18 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 if (avail && (wifi ? radios.WifiPending() : radios.BluetoothPending()))
                     sub = on ? L"Turning on…" : L"Turning off…";
                 const float a = avail ? 1.0f : 0.45f;
-                twoLines(wifi ? L"Wi-Fi" : L"Bluetooth", sub, {r.left + 3.0f, r.top, r.right - 2.0f, r.bottom}, theme::A(kText, a), theme::A(kDim, a));
+                twoLines(wifi ? L"Wi-Fi" : L"Bluetooth", sub, {r.left + 6.0f, r.top, r.right - 4.0f, r.bottom}, theme::A(kText, a), theme::A(kDim, a));
                 break;
             }
             case Id::MediaTile: {
                 auto const& ms = Playing();
                 const float w = r.right - r.left, h = r.bottom - r.top;
-                const bool compact = h < 110.0f;
-                const float padX = 11.0f;
-                const float btnH = compact ? 22.0f : 24.0f, btnBot = compact ? 6.0f : 8.0f;
+                const bool compact = h < 120.0f;
+                const float padX = 14.0f;
+                const float btnH = compact ? 24.0f : 28.0f, btnBot = compact ? 7.0f : 10.0f;
+                const bool hasArt = ms.has && ms.artSize > 0 && ms.art.size() == static_cast<size_t>(ms.artSize) * ms.artSize;
 
-                if (ms.has && ms.artSize > 0 && ms.art.size() == static_cast<size_t>(ms.artSize) * ms.artSize) {
+                if (hasArt) {
                     winrt::com_ptr<ID2D1Bitmap> bmp;
                     auto props = D2D1::BitmapProperties(D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
                     winrt::com_ptr<ID2D1RoundedRectangleGeometry> rrGeo;
@@ -1961,22 +1962,25 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                         SUCCEEDED(dc->CreateLinearGradientBrush(D2D1::LinearGradientBrushProperties({r.left, r.top + h * 0.50f}, {r.left, r.bottom}), scrimStops.get(), scrimLg.put()))) {
                         dc->FillRoundedRectangle(D2D1::RoundedRect(r, it.rad, it.rad), scrimLg.get());
                     }
+                }
+                if (ms.has) {
+                    if (!hasArt) {
+                        const float orbD = 34.0f;
+                        const D2D1_RECT_F orbR{r.left + padX, r.top + padX, r.left + padX + orbD, r.top + padX + orbD};
+                        box(orbR, orbD / 2, kOff);
+                        glyph(0xE8D6, fIcon.get(), orbR, kDim);
+                    }
                     const float metaBot = r.bottom - btnBot - btnH - 4.0f;
-                    const float subH = 14.0f, titH = 16.0f;
-                    if (!ms.artist.empty()) txt(ms.artist, fSub.get(), {r.left + padX, metaBot - subH, r.right - padX, metaBot}, kDim);
-                    txt(ms.title.empty() ? L"Now Playing" : ms.title, fTitle.get(), {r.left + padX, metaBot - subH - titH, r.right - padX, metaBot - subH}, kText);
-                } else if (ms.has) {
-                    const float metaBot = r.bottom - btnBot - btnH - 4.0f;
-                    const float subH = 14.0f, titH = 16.0f;
+                    const float subH = 15.0f, titH = 18.0f;
                     if (!ms.artist.empty()) txt(ms.artist, fSub.get(), {r.left + padX, metaBot - subH, r.right - padX, metaBot}, kDim);
                     txt(ms.title.empty() ? L"Now Playing" : ms.title, fTitle.get(), {r.left + padX, metaBot - subH - titH, r.right - padX, metaBot - subH}, kText);
                 } else {
-                    const float orbD = 28.0f;
+                    const float orbD = 34.0f;
                     const D2D1_RECT_F orbR{r.left + padX, r.top + padX, r.left + padX + orbD, r.top + padX + orbD};
                     box(orbR, orbD / 2, kOff);
                     glyph(0xE8D6, fIcon.get(), orbR, kDim);
                     const float metaBot = r.bottom - padX;
-                    const float subH = 14.0f, titH = 16.0f;
+                    const float subH = 15.0f, titH = 18.0f;
                     txt(L"Play audio in any app", fSub.get(), {r.left + padX, metaBot - subH, r.right - padX, metaBot}, theme::A(kDim, 0.72f));
                     txt(L"Not Playing", fTitle.get(), {r.left + padX, metaBot - subH - titH, r.right - padX, metaBot - subH}, theme::A(kText, 0.85f));
                 }
@@ -1988,46 +1992,46 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 const float cx = (r.left + r.right) / 2;
                 const D2D1_COLOR_F ink = theme::A(kText, on1 < 1 ? 0.35f : 1.0f);
                 if (it.id == Id::Prev) {
-                    fillTriangle({cx, cy - 4}, {cx, cy + 4}, {cx - 6, cy}, ink);
-                    fillTriangle({cx + 6, cy - 4}, {cx + 6, cy + 4}, {cx, cy}, ink);
+                    fillTriangle({cx, cy - 4.5f}, {cx, cy + 4.5f}, {cx - 7.0f, cy}, ink);
+                    fillTriangle({cx + 7.0f, cy - 4.5f}, {cx + 7.0f, cy + 4.5f}, {cx, cy}, ink);
                 } else if (it.id == Id::Next) {
-                    fillTriangle({cx - 6, cy - 4}, {cx - 6, cy + 4}, {cx, cy}, ink);
-                    fillTriangle({cx, cy - 4}, {cx, cy + 4}, {cx + 6, cy}, ink);
+                    fillTriangle({cx - 7.0f, cy - 4.5f}, {cx - 7.0f, cy + 4.5f}, {cx, cy}, ink);
+                    fillTriangle({cx, cy - 4.5f}, {cx, cy + 4.5f}, {cx + 7.0f, cy}, ink);
                 } else if (ms.playing) {
-                    box({cx - 5.0f, cy - 6.0f, cx - 1.5f, cy + 6.0f}, 1.2f, ink);
-                    box({cx + 1.5f, cy - 6.0f, cx + 5.0f, cy + 6.0f}, 1.2f, ink);
+                    box({cx - 5.75f, cy - 6.5f, cx - 1.75f, cy + 6.5f}, 1.4f, ink);
+                    box({cx + 1.75f, cy - 6.5f, cx + 5.75f, cy + 6.5f}, 1.4f, ink);
                 } else {
-                    fillTriangle({cx - 4, cy - 6}, {cx - 4, cy + 6}, {cx + 6, cy}, ink);
+                    fillTriangle({cx - 4.5f, cy - 6.5f}, {cx - 4.5f, cy + 6.5f}, {cx + 6.5f, cy}, ink);
                 }
                 break;
             }
             case Id::Dark: {
                 const float h = r.bottom - r.top;
-                const float orbD = h < 53.0f ? kCcOrbDense : kCcOrb;
-                const float padY = (h - orbD) / 2, padX = 9.0f;
+                const float orbD = h < 58.0f ? kCcOrbDense : kCcOrb;
+                const float padY = (h - orbD) / 2, padX = 12.0f;
                 const D2D1_RECT_F orbR{r.left + padX, r.top + padY, r.left + padX + orbD, r.top + padY + orbD};
                 if (dark) {
                     box(r, it.rad, ColorF(1, 1, 1, 0.96f));
                     box(orbR, orbD / 2, ColorF(0, 0, 0, 0.08f));
                     const D2D1_COLOR_F darkInk = ColorF(0.08f, 0.09f, 0.11f, 0.95f);
                     drawHalfDisc(orbR, darkInk);
-                    twoLines(L"Dark Mode", L"On", {orbR.right + 7.0f, r.top, r.right - 8.0f, r.bottom}, darkInk, ColorF(0.08f, 0.09f, 0.11f, 0.55f));
+                    twoLines(L"Dark Mode", L"On", {orbR.right + 10.0f, r.top, r.right - 10.0f, r.bottom}, darkInk, ColorF(0.08f, 0.09f, 0.11f, 0.65f));
                 } else {
                     box(orbR, orbD / 2, kOff);
                     theme::TileEdge(dc, D2D1::RoundedRect(orbR, orbD / 2, orbD / 2), hair);
                     drawHalfDisc(orbR, kText);
-                    twoLines(L"Dark Mode", L"Off", {orbR.right + 7.0f, r.top, r.right - 8.0f, r.bottom}, kText, kDim);
+                    twoLines(L"Dark Mode", L"Off", {orbR.right + 10.0f, r.top, r.right - 10.0f, r.bottom}, kText, kDim);
                 }
                 break;
             }
             case Id::Night: case Id::Battery: {
                 const float h = r.bottom - r.top;
-                const float orbD = h < 53.0f ? kCcOrbDense : kCcOrb;
-                const float padY = (h - orbD) / 2, padX = 9.0f;
+                const float orbD = h < 58.0f ? kCcOrbDense : kCcOrb;
+                const float padY = (h - orbD) / 2, padX = 12.0f;
                 const D2D1_RECT_F orbR{r.left + padX, r.top + padY, r.left + padX + orbD, r.top + padY + orbD};
                 if (it.id == Id::Night) {
                     drawPillOrb(orbR, night, true, 0xF08C);
-                    twoLines(L"Night Light", night ? L"On" : L"Off", {orbR.right + 7.0f, r.top, r.right - 8.0f, r.bottom}, kText, kDim);
+                    twoLines(L"Night Light", night ? L"On" : L"Off", {orbR.right + 10.0f, r.top, r.right - 10.0f, r.bottom}, kText, kDim);
                 } else {
                     wchar_t g = 0xE83E;
                     if (battery.hasBattery) g = static_cast<wchar_t>((battery.ac ? 0xEBAB : 0xEBA0) + std::min(10, battery.percent / 10));
@@ -2041,7 +2045,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                         case svc::PowerMode::Performance: case svc::PowerMode::Max: cap = L"Performance"; break;
                         default: break;
                     }
-                    twoLines(tit, cap, {orbR.right + 7.0f, r.top, r.right - 8.0f, r.bottom}, theme::A(kText, on1), theme::A(kDim, on1));
+                    twoLines(tit, cap, {orbR.right + 10.0f, r.top, r.right - 10.0f, r.bottom}, theme::A(kText, on1), theme::A(kDim, on1));
                 }
                 break;
             }
@@ -2067,8 +2071,11 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 break;
             case Id::DisplayTile: case Id::SoundTile: {
                 const bool isSound = it.id == Id::SoundTile;
-                const D2D1_RECT_F lr = D2D1::RectF(r.left + 14.0f, r.top + 6.0f, r.right - 14.0f, r.top + 19.0f);
-                txt(isSound ? L"Sound" : L"Display", fLabel.get(), lr, kText);
+                const bool denseTile = (r.bottom - r.top) < 50.0f;
+                const D2D1_RECT_F lr = denseTile
+                    ? D2D1::RectF(r.left + 14.0f, r.top + 6.0f, r.right - 14.0f, r.top + 19.0f)
+                    : D2D1::RectF(r.left + 16.0f, r.top + 8.0f, r.right - 16.0f, r.top + 22.0f);
+                txt(isSound ? L"Sound" : L"Display", denseTile ? fSub.get() : fLabel.get(), lr, kText);
                 if (!isSound && drag == Id::Bright && bright >= 0) {
                     txt(std::to_wstring(bright) + L"%", fSubR.get(), lr, kDim);
                 } else if (isSound && drag == Id::Vol && speaker.Available()) {
@@ -2086,8 +2093,8 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 const D2D1_RECT_F tr{r.left, cy - th / 2, r.right, cy + th / 2};
                 const wchar_t leftG = isVol ? ((muted || volume <= 0.001f) ? 0xE74F : 0xE993) : 0xE706;
                 const wchar_t rightG = isVol ? 0xE995 : 0xE706;
-                glyph(leftG, fIconS.get(), {r.left - 22.0f, cy - 8.0f, r.left - 5.0f, cy + 8.0f}, theme::A(pal.textSoft, avail ? 0.80f : 0.35f));
-                glyph(rightG, fIcon.get(), {r.right + 5.0f, cy - 8.0f, r.right + 21.0f, cy + 8.0f}, theme::A(pal.textSoft, avail ? 0.95f : 0.35f));
+                glyph(leftG, fIconS.get(), {r.left - 25.0f, cy - 9.0f, r.left - 6.0f, cy + 9.0f}, theme::A(pal.textSoft, avail ? 0.80f : 0.35f));
+                glyph(rightG, fIcon.get(), {r.right + 6.0f, cy - 9.0f, r.right + 24.0f, cy + 9.0f}, theme::A(pal.textSoft, avail ? 0.95f : 0.35f));
                 if (!avail) { box(tr, th / 2, theme::A(kOff, 0.5f)); break; }
 
                 box(tr, th / 2, isDark ? kOff : ColorF(0, 0, 0, 0.12f));
@@ -2114,14 +2121,14 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 break;
             }
             case Id::Back: {
-                glyph(0xE76B, fIconS.get(), {r.left + 6.0f, r.top, r.left + 20.0f, r.bottom}, kText);
+                glyph(0xE76B, fIconS.get(), {r.left + 8.0f, r.top, r.left + 24.0f, r.bottom}, kText);
                 const wchar_t* title = outsOpen ? L"Audio Output" : expand == Expand::Wifi ? L"Wi-Fi" : L"Bluetooth";
-                txt(title, outsOpen ? fTitle.get() : fMenuTitle.get(), {r.left + 22.0f, r.top, r.right - 4.0f, r.bottom}, kText);
+                txt(title, outsOpen ? fTitle.get() : fMenuTitle.get(), {r.left + 26.0f, r.top, r.right - 4.0f, r.bottom}, kText);
                 const size_t total = outsOpen ? outs.size() : expand == Expand::Wifi ? wifiRows.size() : btRows.size();
                 const size_t offset = outsOpen ? outOffset : listOffset, visible = outsOpen ? outVisible : listVisible;
                 if (outsOpen && visible && total > visible) {
                     const auto range = std::to_wstring(offset + 1) + L"–" + std::to_wstring(offset + visible) + L" / " + std::to_wstring(total);
-                    txt(range, fSubR.get(), {r.right - 56.0f, r.top, r.right - 8.0f, r.bottom}, kDim);
+                    txt(range, fSubR.get(), {r.right - 64.0f, r.top, r.right - 8.0f, r.bottom}, kDim);
                 }
                 break;
             }
@@ -2146,7 +2153,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 const bool denseMenu = Dense() || kHomeH > MaxH();
                 const float headH = denseMenu ? kCcMenuHeadHDense : kCcMenuHeadH;
                 const float sepY = r.top + (outsOpen ? 44.0f : headH);
-                box({r.left + 12.0f, sepY - hair, r.right - 12.0f, sepY}, 0, pal.line);
+                box({r.left + 14.0f, sepY - hair, r.right - 14.0f, sepY}, 0, pal.line);
                 const size_t total = outsOpen ? outs.size() : expand == Expand::Wifi ? wifiRows.size() : btRows.size();
                 const size_t offset = outsOpen ? outOffset : listOffset, visible = outsOpen ? outVisible : listVisible;
                 if (visible && total > visible) {
@@ -2154,7 +2161,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                     const float trackH = std::max(12.0f, r.bottom - 12.0f - top);
                     const float thumbH = std::max(kThumbMin, trackH * visible / total);
                     const float thumbY = top + (trackH - thumbH) * offset / (total - visible);
-                    box({r.right - 6.0f, thumbY, r.right - 6.0f + kThumbW, thumbY + thumbH}, kThumbW / 2, kDim);
+                    box({r.right - 7.0f, thumbY, r.right - 7.0f + kThumbW, thumbY + thumbH}, kThumbW / 2, kDim);
                 }
                 if (!outsOpen) {
                     const bool wifi = expand == Expand::Wifi;
@@ -2174,10 +2181,10 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                         case svc::DiscoveryPhase::Unavailable: message = wifi ? L"Wi-Fi unavailable. Check Settings." : L"Bluetooth unavailable. Check Settings."; break;
                         case svc::DiscoveryPhase::Failed: message = L"Couldn't refresh. Try again."; break;
                     }
-                    txt(message, fSub.get(), {r.left + 12.0f, r.top + headH, r.right - 12.0f, r.top + headH + 20.0f}, kDim);
+                    txt(message, fSub.get(), {r.left + 14.0f, r.top + headH, r.right - 14.0f, r.top + headH + 20.0f}, kDim);
                 } else if (!total) {
                     txt(outsLoaded ? L"No audio outputs available" : L"Looking for audio outputs…",
-                        fSub.get(), {r.left + 12.0f, r.top + 46.0f, r.right - 12.0f, r.top + 66.0f}, kDim);
+                        fSub.get(), {r.left + 14.0f, r.top + 46.0f, r.right - 14.0f, r.top + 66.0f}, kDim);
                 }
                 break;
             }
@@ -2186,29 +2193,29 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                 if (static_cast<size_t>(it.arg) >= have) break;
                 if (it.id == Id::OutDev) {
                     const bool mark = outs[it.arg].isDefault;
-                    const float markL = r.right - 22.0f;
+                    const float markL = r.right - 24.0f;
                     txt(outs[it.arg].name, mark ? fLabel.get() : fRow.get(), {r.left + 8.0f, r.top, markL - 6.0f, r.bottom}, mark ? kText : kDim);
                     if (mark) glyph(0xE73E, fIconS.get(), {markL, r.top, r.right - 4.0f, r.bottom}, kAccent);
                 } else if (it.id == Id::WifiNet) {
                     auto const& n = wifiRows[it.arg];
-                    const float cD = 24.0f;
+                    const float cD = 26.0f;
                     const D2D1_RECT_F cR{r.left + 6.0f, cy - cD / 2, r.left + 6.0f + cD, cy + cD / 2};
                     box(cR, cD / 2, n.connected ? kAccent : kOff);
                     const wchar_t sg = n.bars <= 1 ? 0xE872 : n.bars == 2 ? 0xE873 : n.bars == 3 ? 0xE874 : 0xE701;
                     glyph(sg, fIconS.get(), cR, n.connected ? kOnAccent : kText);
-                    const float rightPad = n.pending ? 72.0f : (!n.connected && n.secure) ? 26.0f : 10.0f;
-                    txt(n.ssid, n.connected ? fLabel.get() : fRow.get(), {cR.right + 8.0f, r.top, r.right - rightPad, r.bottom}, n.connected ? kText : kDim);
-                    if (n.pending) txt(L"Connecting…", fSubR.get(), {r.right - 70.0f, r.top, r.right - 8.0f, r.bottom}, kDim);
-                    else if (!n.connected && n.secure) glyph(0xE72E, fIconS.get(), {r.right - 24.0f, r.top, r.right - 6.0f, r.bottom}, kDim);
+                    const float rightPad = n.pending ? 82.0f : (!n.connected && n.secure) ? 28.0f : 10.0f;
+                    txt(n.ssid, n.connected ? fLabel.get() : fRow.get(), {cR.right + 10.0f, r.top, r.right - rightPad, r.bottom}, n.connected ? kText : kDim);
+                    if (n.pending) txt(L"Connecting…", fSubR.get(), {r.right - 80.0f, r.top, r.right - 10.0f, r.bottom}, kDim);
+                    else if (!n.connected && n.secure) glyph(0xE72E, fIconS.get(), {r.right - 26.0f, r.top, r.right - 6.0f, r.bottom}, kDim);
                 } else {
                     auto const& d = btRows[it.arg];
-                    const float cD = 24.0f;
+                    const float cD = 26.0f;
                     const D2D1_RECT_F cR{r.left + 6.0f, cy - cD / 2, r.left + 6.0f + cD, cy + cD / 2};
                     box(cR, cD / 2, d.connected ? kAccent : kOff);
                     glyph(d.audio ? 0xE7F6 : 0xE702, fIconS.get(), cR, d.connected ? kOnAccent : kText);
                     const wchar_t* stStr = d.pending ? L"Connecting…" : d.connected ? (d.audio && !d.audioDefault ? L"Switch to" : L"Connected") : L"";
-                    txt(d.name, d.connected ? fLabel.get() : fRow.get(), {cR.right + 8.0f, r.top, stStr[0] ? r.right - 72.0f : r.right - 8.0f, r.bottom}, d.connected ? kText : kDim);
-                    if (stStr[0]) txt(stStr, fSubR.get(), {r.right - 70.0f, r.top, r.right - 8.0f, r.bottom}, kDim);
+                    txt(d.name, d.connected ? fLabel.get() : fRow.get(), {cR.right + 10.0f, r.top, stStr[0] ? r.right - 84.0f : r.right - 10.0f, r.bottom}, d.connected ? kText : kDim);
+                    if (stStr[0]) txt(stStr, fSubR.get(), {r.right - 82.0f, r.top, r.right - 10.0f, r.bottom}, kDim);
                 }
                 break;
             }
@@ -2341,20 +2348,20 @@ void ControlCenter::Impl::BuildFonts() {
     const auto L = DWRITE_TEXT_ALIGNMENT_LEADING, C = DWRITE_TEXT_ALIGNMENT_CENTER, T = DWRITE_TEXT_ALIGNMENT_TRAILING;
     const auto N = DWRITE_PARAGRAPH_ALIGNMENT_NEAR, M = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
     const auto SB = DWRITE_FONT_WEIGHT_SEMI_BOLD, R = DWRITE_FONT_WEIGHT_NORMAL;
-    mk(fTitle, ui::kFontText, SB, 12.0f, L, M);
-    mk(fSub, ui::kFontText, R, 10.5f, L, M);
-    mk(fSubR, ui::kFontText, R, 10.5f, T, M);
-    mk(fIcon, ui::kFontIcons, R, 14.0f, C, M);
-    mk(fIconS, ui::kFontIcons, R, 12.0f, C, M);
-    mk(fIconOrb, ui::kFontIcons, R, 15.0f, C, M);
-    mk(fIconL, ui::kFontIcons, R, 17.0f, C, M);
-    mk(fCap, ui::kFontText, R, 10.5f, C, M);
-    mk(fTime, ui::kFontDisplay, SB, 14.0f, L, M);
+    mk(fTitle, ui::kFontText, SB, 13.5f, L, M);
+    mk(fSub, ui::kFontText, R, 11.5f, L, M);
+    mk(fSubR, ui::kFontText, R, 11.5f, T, M);
+    mk(fIcon, ui::kFontIcons, R, 15.5f, C, M);
+    mk(fIconS, ui::kFontIcons, R, 13.0f, C, M);
+    mk(fIconOrb, ui::kFontIcons, R, 17.0f, C, M);
+    mk(fIconL, ui::kFontIcons, R, 19.0f, C, M);
+    mk(fCap, ui::kFontText, R, 11.5f, C, M);
+    mk(fTime, ui::kFontDisplay, SB, 16.0f, L, M);
     mk(fDate, ui::kFontText, R, ui::kCaption, L, N);
-    mk(fBtn, ui::kFontText, SB, 11.5f, C, M);
-    mk(fLabel, ui::kFontText, SB, 11.5f, L, M);
-    mk(fRow, ui::kFontText, R, 12.0f, L, M);
-    mk(fMenuTitle, ui::kFontText, SB, 13.5f, L, M);
+    mk(fBtn, ui::kFontText, SB, 13.0f, C, M);
+    mk(fLabel, ui::kFontText, SB, 12.5f, L, M);
+    mk(fRow, ui::kFontText, R, 13.0f, L, M);
+    mk(fMenuTitle, ui::kFontText, SB, 14.5f, L, M);
 }
 
 wuc::CompositionBrush ControlCenter::Impl::NoiseBrush(int w, int h) {

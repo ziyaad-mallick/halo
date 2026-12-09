@@ -51,20 +51,20 @@ constexpr float kFileIcon = 16;   // a file's icon in a row
 constexpr float kAppIcon = 44;    // an app's icon in the grid
 constexpr float kWidgetH = 72;    // a widget card on Start
 
-// Tahoe Control Center: compact 4-column module grid (<= 50% of 960 px screen, 4*56 + 3*10 = 254 px width).
-constexpr float kCcW = 254;
-constexpr float kCcGap = 10, kCcGapDense = 8;
-constexpr float kCcRow = 56, kCcRowDense = 50;
-constexpr float kCcOrb = 34, kCcOrbDense = 30;
-constexpr float kCcTileRadius = 20, kCcTileRadiusDense = 18;
-constexpr float kCcSliderH = 48, kCcSliderHDense = 44;
-constexpr float kCcTopH = 32, kCcTopHDense = 30;
-constexpr float kCcSysGap = 6;
-constexpr float kCcTrackH = 5, kCcTrackDragH = 8;
-constexpr float kCcMenuHeadH = 44, kCcMenuHeadHDense = 40;
-constexpr float kCcMenuRowH = 36, kCcMenuRowHDense = 32;
-constexpr float kCcPowerH = 40, kCcPowerHDense = 36;
-constexpr float kSliderThumbDragW = 24, kSliderThumbDragH = 14;  // the glass lens shown only while dragging
+// Tahoe Control Center: 380 x 550 px (1:1.45 macOS Tahoe ratio; +50% width / +15% height from compact pass).
+constexpr float kCcW = 380;
+constexpr float kCcGap = 12, kCcGapDense = 8;
+constexpr float kCcRow = 64, kCcRowDense = 50;
+constexpr float kCcOrb = 40, kCcOrbDense = 30;
+constexpr float kCcTileRadius = 24, kCcTileRadiusDense = 18;
+constexpr float kCcSliderH = 55, kCcSliderHDense = 44;
+constexpr float kCcTopH = 36, kCcTopHDense = 30;
+constexpr float kCcSysGap = 8;
+constexpr float kCcTrackH = 6, kCcTrackDragH = 9;
+constexpr float kCcMenuHeadH = 48, kCcMenuHeadHDense = 40;
+constexpr float kCcMenuRowH = 38, kCcMenuRowHDense = 32;
+constexpr float kCcPowerH = 44, kCcPowerHDense = 36;
+constexpr float kSliderThumbDragW = 28, kSliderThumbDragH = 16;  // the glass lens shown only while dragging
 
 // Notification Center: compact floating cards, a quiet heading, then a calendar widget.
 constexpr float kNotificationWidth = kPanelW, kNotificationEdge = kS4;

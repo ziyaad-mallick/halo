@@ -231,7 +231,7 @@ struct Material {
             Pair pair;
             const float depth = std::min(14 * scale, std::max(2.0f, maxHalf - 1.0f));
             const float glow = std::min(7 * scale, std::max(2.0f, maxHalf - 1.0f));
-            const float lx = -0.70710678f, ly = -0.70710678f, edge = 1.5f * scale;
+            const float lx = -0.70710678f, ly = -0.70710678f, edge = 1.25f * scale;
             try {
                 pair.bezelMask = RingBrush(comp, gdev, effRad, depth, maxHalf, [&](float d, float, float) {
                     const float t = 1 - d / depth;
@@ -241,10 +241,10 @@ struct Material {
             try {
                 pair.specRim = RingBrush(comp, gdev, effRad, glow, maxHalf, [&](float d, float nx, float ny) {
                     const float dot = nx * lx + ny * ly;
-                    const float lit = 0.34f + 0.66f * std::pow(std::max(0.0f, dot), 1.5f) + 0.56f * std::pow(std::max(0.0f, -dot), 1.8f);
+                    const float lit = 0.28f + 0.72f * std::pow(std::max(0.0f, dot), 1.55f) + 0.52f * std::pow(std::max(0.0f, -dot), 1.85f);
                     const float line = d < edge ? 1.0f : std::max(0.0f, 1 - (d - edge));
                     const float g = std::max(0.0f, 1 - d / glow);
-                    return lit * (line * (dark ? 0.78f : 0.94f) + g * g * 0.12f);
+                    return lit * (line * (dark ? 0.68f : 0.92f) + g * g * 0.11f);
                 });
             } catch (...) {}
             it = rings.emplace(key, std::move(pair)).first;
