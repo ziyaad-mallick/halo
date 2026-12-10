@@ -3,6 +3,8 @@
 #include "motion.h"
 #include "theme.h"
 #include "tokens.h"
+#include "halo_fonts.h"
+#include "liquid.h"
 #include "shell_launch.h"
 
 #include <windows.ui.composition.interop.h>
@@ -840,12 +842,56 @@ wuc::CompositionBrush Launcher::FileBrush(std::wstring const& path, float logica
 }
 
 namespace {
+halo::liquid::Material g_startGlass;  // classic Start's glass: the Control Center's material (one panel, one window)
+}  // namespace
+
+// The Control Center's glass for classic Start: the backdrop blurred past DWM's (so windows behind melt into colour),
+// the same tint with the same contrast floor, and the soft specular rim; no bezel. Null if the effect can't be made.
+wuc::ContainerVisual Launcher::CcGlass(float w, float h, float radius, settings::Surface const& cfg) {
+    try {
+        g_startGlass.Init(m_comp, m_s, true, 14.0f * m_s, false);
+        if (!g_startGlass.backdrop) return nullptr;
+        auto root = m_comp.CreateContainerVisual();
+        root.Size({w, h});
+        auto back = m_comp.CreateSpriteVisual();
+        back.RelativeSizeAdjustment({1, 1});
+        back.Brush(g_startGlass.backdrop);
+        root.Children().InsertAtTop(back);
+        auto tint = theme::Glass(cfg).tint;
+        const uint8_t floorA = theme::Dark() ? 0x9C : 0x80;  // as the CC: white ink stays readable over a white window
+        if (tint.a < floorA) {
+            if (!cfg.hasTint) { const uint8_t v = theme::Dark() ? 0x14 : 0xF4; tint.r = tint.g = tint.b = v; }
+            tint.a = floorA;
+        }
+        auto t = m_comp.CreateSpriteVisual();
+        t.RelativeSizeAdjustment({1, 1});
+        t.Brush(m_comp.CreateColorBrush(theme::C(tint)));
+        root.Children().InsertAtTop(t);
+        if (auto rim = g_startGlass.MakeLayer(m_comp, m_gdev, w, h, radius)) root.Children().InsertAtTop(rim);
+        return root;
+    } catch (...) {
+        return nullptr;
+    }
+}
+
+namespace {
 
 struct Text {
     winrt::com_ptr<IDWriteFactory> f;
+    // Start sets its type like the Control Center: Halo's embedded Inter for text (semibold asks get Medium, as
+    // the CC's titles do) and the filled Material symbols for icons, with Fluent codepoints mapped at layout.
     winrt::com_ptr<IDWriteTextFormat> Format(wchar_t const* family, float px, DWRITE_FONT_WEIGHT weight) const {
         winrt::com_ptr<IDWriteTextFormat> fmt;
-        f->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, L"en-us",
+        IDWriteFontCollection* coll = fonts::Collection(f.get());
+        if (coll) {
+            const std::wstring_view fam = family;
+            if (fam == ui::kFontIcons) family = fonts::kSymbols;
+            else if (fam == ui::kFontText || fam == ui::kFontDisplay) {
+                family = fonts::kInter;
+                if (weight == DWRITE_FONT_WEIGHT_SEMI_BOLD) weight = DWRITE_FONT_WEIGHT_MEDIUM;
+            } else coll = nullptr;
+        }
+        f->CreateTextFormat(family, coll, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, L"en-us",
                             fmt.put());
         if (fmt) {
             fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -855,8 +901,13 @@ struct Text {
     }
     winrt::com_ptr<IDWriteTextLayout> Layout(std::wstring const& t, IDWriteTextFormat* fmt, float w, float h) const {
         winrt::com_ptr<IDWriteTextLayout> l;
-        f->CreateTextLayout(t.c_str(), static_cast<UINT32>(t.size()), fmt, std::max(w, 1.0f), std::max(h, 1.0f), l.put());
+        const std::wstring shown = IsSymbols(fmt) ? fonts::FromFluent(t) : t;
+        f->CreateTextLayout(shown.c_str(), static_cast<UINT32>(shown.size()), fmt, std::max(w, 1.0f), std::max(h, 1.0f), l.put());
         return l;
+    }
+    static bool IsSymbols(IDWriteTextFormat* fmt) {
+        wchar_t name[32] = L"";
+        return fmt && SUCCEEDED(fmt->GetFontFamilyName(name, 32)) && std::wstring_view(name) == fonts::kSymbols;
     }
     float Width(std::wstring const& t, IDWriteTextFormat* fmt) const {
         DWRITE_TEXT_METRICS tm{};
@@ -1150,7 +1201,14 @@ void Launcher::Build() {
             clip.Size({b.w, m_h});
             card.Clip(m_comp.CreateGeometricClip(clip));
         }
-        if (m_host.glass) {
+        if (!m_h2) {  // classic Start wears the Control Center's glass, so the two read as one family
+            if (auto glass = CcGlass(b.w, m_h, panelR, glassCfg)) card.Children().InsertAtTop(glass);
+            else if (m_host.glass) {
+                auto g = m_host.glass(static_cast<int>(std::ceil(m_h)), glassCfg, static_cast<int>(std::ceil(b.w)), panelR);
+                g.Size({b.w, m_h});
+                card.Children().InsertAtTop(g);
+            }
+        } else if (m_host.glass) {
             auto glass = m_host.glass(static_cast<int>(std::ceil(m_h)), glassCfg, static_cast<int>(std::ceil(b.w)), panelR);
             glass.Size({b.w, m_h});
             card.Children().InsertAtTop(glass);
@@ -1544,9 +1602,15 @@ void Launcher::DrawStatic(ID2D1DeviceContext* dc, float ox, float oy) {
     dc->DrawEllipse(circle(av), line.get(), std::max(1.0f, std::round(ui::kHair * s)));
     txt.Draw(dc, m_user, fName.get(), at(m_nameRect), white.get(), DWRITE_TEXT_ALIGNMENT_LEADING, true);
 
-    // Settings and Power: 36 px icon buttons (their hover and pressed plates are the panel's one plate).
-    for (auto const& [rect, g] : {std::pair{m_settingsRect, L"\uE713"}, std::pair{m_powerRect, L"\uE7E8"}})
+    // Settings and Power: round buttons like the Control Center's lock / settings / power (a soft disc and a hairline;
+    // their hover and pressed plates are the panel's one plate).
+    winrt::com_ptr<ID2D1SolidColorBrush> orb;
+    dc->CreateSolidColorBrush(theme::Dark() ? D2D1::ColorF(1, 1, 1, 0.10f) : D2D1::ColorF(0, 0, 0, 0.06f), orb.put());
+    for (auto const& [rect, g] : {std::pair{m_settingsRect, L"\uE713"}, std::pair{m_powerRect, L"\uE7E8"}}) {
+        dc->FillEllipse(circle(at(rect)), orb.get());
+        dc->DrawEllipse(circle(at(rect)), line.get(), std::max(1.0f, std::round(ui::kHair * s)));
         txt.Draw(dc, g, fGlyph.get(), at(rect), white.get(), DWRITE_TEXT_ALIGNMENT_CENTER);
+    }
 }
 
 // The search bar: a round-ended field with a magnifier, the typed text (or the placeholder), scrolled to keep the end in view.

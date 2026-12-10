@@ -18,6 +18,7 @@
 #include "start_widgets.h"
 #include "theme.h"
 #include "tokens.h"
+#include "halo_fonts.h"
 
 #ifndef HALO_COMPOSITION_INTEROP_DEFINED
 #define HALO_COMPOSITION_INTEROP_DEFINED
@@ -142,7 +143,9 @@ struct NotifColumn::Impl {
     winrt::com_ptr<IDWriteTextFormat> Format(float px, DWRITE_FONT_WEIGHT weight, bool wrap = false,
                                              DWRITE_PARAGRAPH_ALIGNMENT para = DWRITE_PARAGRAPH_ALIGNMENT_NEAR) {
         winrt::com_ptr<IDWriteTextFormat> f;
-        dw->CreateTextFormat(ui::kFontText, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px * s, L"en-us", f.put());
+        auto* coll = fonts::Collection(dw.get());  // the embedded Inter, as in Start and the Control Center
+        if (coll && weight == DWRITE_FONT_WEIGHT_SEMI_BOLD) weight = DWRITE_FONT_WEIGHT_MEDIUM;
+        dw->CreateTextFormat(coll ? fonts::kInter : ui::kFontText, coll, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px * s, L"en-us", f.put());
         if (f) {
             f->SetWordWrapping(wrap ? DWRITE_WORD_WRAPPING_WRAP : DWRITE_WORD_WRAPPING_NO_WRAP);
             f->SetParagraphAlignment(para);
@@ -486,9 +489,10 @@ void NotifColumn::Impl::DrawList() {
             const bool ready = feed.Ready();
             const float cx = l + cardW / 2, top = t + ui::kS4 * s;
             winrt::com_ptr<IDWriteTextFormat> fBell;
-            dw->CreateTextFormat(ui::kFontIcons, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, ui::kIconTile * s, L"en-us", fBell.put());
+            auto* coll = fonts::Collection(dw.get());
+            dw->CreateTextFormat(coll ? fonts::kSymbols : ui::kFontIcons, coll, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, ui::kIconTile * s, L"en-us", fBell.put());
             if (fBell) fBell->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
-            Text(dc, L"\uE7ED", fBell.get(), R(cx - ui::kS6 * s, top, cx + ui::kS6 * s, top + ui::kIconTile * s), theme::Muted(), DWRITE_TEXT_ALIGNMENT_CENTER);
+            Text(dc, coll ? fonts::FromFluent(L"\uE7ED") : L"\uE7ED", fBell.get(), R(cx - ui::kS6 * s, top, cx + ui::kS6 * s, top + ui::kIconTile * s), theme::Muted(), DWRITE_TEXT_ALIGNMENT_CENTER);
             Text(dc, ready ? L"No new notifications" : L"Checking…", fEmptyB.get(), R(l, top + (ui::kIconTile + ui::kS2) * s, l + cardW, top + (ui::kIconTile + ui::kS2 + kTitleH) * s), pal.text, DWRITE_TEXT_ALIGNMENT_CENTER);
             if (ready) Text(dc, L"You're all caught up.", fEmpty.get(), R(l, top + (ui::kIconTile + ui::kS2 + kTitleH) * s, l + cardW, top + (ui::kIconTile + ui::kS2 + kTitleH + ui::kS4) * s), theme::Muted(), DWRITE_TEXT_ALIGNMENT_CENTER);
             return;

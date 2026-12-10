@@ -283,6 +283,7 @@ private:
     std::wstring m_pressedRowKey;                   // the id of the list row the button went down on (a data update must not move or reset it)
     std::vector<std::function<void()>> m_deferred;  // the slow part of a click (radio, DND, ...): runs after the new state is on screen
     D2D1_RECT_F m_lockRect{}, m_modeCard{};  // the control footer's Lock button; the power-mode widget card
+    wuc::ContainerVisual CcGlass(float w, float h, float radius, settings::Surface const& cfg);
     bool m_menuGlassBuilt = false;           // the Power menu's glass is built on its first opening, not with the panel
     wuc::ContainerVisual m_menuGlassHold{nullptr};
     wuc::CompositionRoundedRectangleGeometry m_ccPlateShape{nullptr}, m_brTrack{nullptr}, m_brFill{nullptr}, m_vlTrack{nullptr}, m_vlFill{nullptr};

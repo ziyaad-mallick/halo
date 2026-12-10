@@ -25,7 +25,7 @@
 #include "theme.h"
 #include "tokens.h"
 #include "liquid.h"
-#include "cc_fonts.h"
+#include "halo_fonts.h"
 
 // Interop interfaces missing from the MinGW SDK headers (same layouts as halo.cpp).
 struct ICompositorDesktopInterop : IUnknown {
@@ -78,34 +78,14 @@ D2D1_COLOR_F HoverWash(bool press) {
 }
 
 IDWriteFontCollection* CcFontCollection(IDWriteFactory* base) {
-    static winrt::com_ptr<IDWriteFontCollection1> coll;
-    static bool tried = false;
-    if (std::exchange(tried, true)) return coll.get();
-    try {
-        winrt::com_ptr<IDWriteFactory5> f;
-        winrt::check_hresult(base->QueryInterface(__uuidof(IDWriteFactory5), f.put_void()));
-        static winrt::com_ptr<IDWriteInMemoryFontFileLoader> loader;  // must outlive every font that uses it
-        winrt::check_hresult(f->CreateInMemoryFontFileLoader(loader.put()));
-        winrt::check_hresult(f->RegisterFontFileLoader(loader.get()));
-        winrt::com_ptr<IDWriteFontSetBuilder1> b;
-        winrt::check_hresult(f->CreateFontSetBuilder(b.put()));
-        auto add = [&](void const* data, UINT32 size) {
-            winrt::com_ptr<IDWriteFontFile> file;
-            winrt::check_hresult(loader->CreateInMemoryFontFileReference(f.get(), data, size, nullptr, file.put()));
-            winrt::check_hresult(b->AddFontFile(file.get()));
-        };
-        add(ccfonts::kInterRegular, sizeof ccfonts::kInterRegular);
-        add(ccfonts::kInterSemiBold, sizeof ccfonts::kInterSemiBold);
-        add(ccfonts::kSymbols, sizeof ccfonts::kSymbols);
-        winrt::com_ptr<IDWriteFontSet> set;
-        winrt::check_hresult(b->CreateFontSet(set.put()));
-        winrt::check_hresult(f->CreateFontCollectionFromFontSet(set.get(), coll.put()));
-    } catch (...) {
-        coll = nullptr;
-        svc::Log(L"cc fonts: embedded Inter/Symbols unavailable, falling back to system fonts");
+    auto* c = fonts::Collection(base);
+    if (!c) {
+        static bool logged = false;
+        if (!std::exchange(logged, true)) svc::Log(L"cc fonts: embedded Inter/Symbols unavailable, falling back to system fonts");
     }
-    return coll.get();
+    return c;
 }
+constexpr uint8_t kPlateA = 0x70;  // the backing plate's tint over its glass
 constexpr float kTitleLine = 17.5f, kCaptionLine = 15.0f;
 constexpr float kMaxH = 900, kMargin = ui::kS2;
 constexpr float kHomeH = ui::kCcTopH + ui::kCcGap + (2 * ui::kCcRow + ui::kCcGap) + ui::kCcGap + (2 * ui::kCcRow + ui::kCcGap) + ui::kCcGap + 2 * ui::kCcSliderH + ui::kCcGap;
@@ -211,6 +191,7 @@ struct ControlCenter::Impl {
     wuc::ContainerVisual root{nullptr}, pill{nullptr}, islandsLayer{nullptr};
     wuc::SpriteVisual plate{nullptr};  // Tahoe's backing glass behind the tiles: covers the gaps between them
     wuc::CompositionRoundedRectangleGeometry plateGeo{nullptr};
+    wuc::CompositionColorBrush tileTintBrush{nullptr};  // a tile over the plate: the plate's glass, tinted a little more
     void SizePlate(float wPx, float hPx);
     wuc::ShapeVisual hv{nullptr};
     wuc::CompositionDrawingSurface surf{nullptr};
@@ -767,7 +748,7 @@ void ControlCenter::Impl::Teardown() {
     sharedSurfBrush = nullptr;
     glassTintBrush = rimGradientBrush = edgeBrush = nullptr;
     surf = nullptr; islandsLayer = nullptr; hv = nullptr; hvGeo = nullptr;
-    hvBrush = nullptr; pill = nullptr; plate = nullptr; plateGeo = nullptr; root = nullptr; target = nullptr;
+    hvBrush = nullptr; pill = nullptr; plate = nullptr; plateGeo = nullptr; tileTintBrush = nullptr; root = nullptr; target = nullptr;
     items.clear();
     rect = {};
     if (wasOpen && api->onHidden) api->onHidden();
@@ -1518,14 +1499,16 @@ void ControlCenter::Impl::BuildIslandVisual(IslandVis& iv, float xPx, float yPx,
     iv.inner.Clip(comp.CreateGeometricClip(iv.clipGeo));
     iv.outer.Children().InsertAtTop(iv.inner);
 
-    iv.glass = comp.CreateSpriteVisual();
-    iv.glass.RelativeSizeAdjustment({1, 1});
-    iv.glass.Brush(liquidMat.backdrop);
-    iv.inner.Children().InsertAtTop(iv.glass);
+    if (!plate) {  // over the plate a tile needs no backdrop of its own: it is the plate's glass, tinted once more
+        iv.glass = comp.CreateSpriteVisual();
+        iv.glass.RelativeSizeAdjustment({1, 1});
+        iv.glass.Brush(liquidMat.backdrop);
+        iv.inner.Children().InsertAtTop(iv.glass);
+    }
 
     iv.tint = comp.CreateSpriteVisual();
     iv.tint.RelativeSizeAdjustment({1, 1});
-    iv.tint.Brush(glassTintBrush);
+    iv.tint.Brush(plate && tileTintBrush ? tileTintBrush : glassTintBrush);
     iv.inner.Children().InsertAtTop(iv.tint);
 
     if (theme::P().noise > 0 && noiseBrush) {
@@ -2267,7 +2250,7 @@ void ControlCenter::Impl::BuildFonts() {
     };
     const auto L = DWRITE_TEXT_ALIGNMENT_LEADING, C = DWRITE_TEXT_ALIGNMENT_CENTER, T = DWRITE_TEXT_ALIGNMENT_TRAILING;
     const auto N = DWRITE_PARAGRAPH_ALIGNMENT_NEAR, M = DWRITE_PARAGRAPH_ALIGNMENT_CENTER;
-    const auto SB = DWRITE_FONT_WEIGHT_SEMI_BOLD, R = DWRITE_FONT_WEIGHT_NORMAL;
+    const auto SB = ccFonts ? DWRITE_FONT_WEIGHT_MEDIUM : DWRITE_FONT_WEIGHT_SEMI_BOLD, R = DWRITE_FONT_WEIGHT_NORMAL;  // Inter Medium reads like SF's semibold
     mk(fTitle, textFace, SB, 12.5f, L, M);  // fits "Bluetooth" / "Night Light" in a 2x1 capsule
     mk(fSub, textFace, R, 11.0f, L, M);
     mk(fSubR, textFace, R, 11.5f, T, M);
@@ -2343,7 +2326,10 @@ void ControlCenter::Impl::BuildVisuals() {
     root.Children().InsertAtTop(pill);
 
     // Extra blur over DWM's: Tahoe's glass turns what is behind it into colour, never into readable text.
-    liquidMat.Init(comp, s, true, 14.0f * s);  // the Control Center is always liquid glass, like Tahoe's
+    // One blurred backdrop for the whole panel (the plate); the tiles are tint and rim over it, not 16 more blurs.
+    // That keeps the open animation on the GPU's fast path: every backdrop effect under a fading, scaling visual
+    // is re-rendered each frame.
+    liquidMat.Init(comp, s, true, 14.0f * s, false);  // the Control Center is always liquid glass, like Tahoe's
 
     // The backing plate: one quiet sheet of the same glass behind every tile, so busy windows do not show
     // through the gaps (Tahoe's panel look). A lighter tint than the tiles, so they still lift off it.
@@ -2353,8 +2339,8 @@ void ControlCenter::Impl::BuildVisuals() {
         plate.Brush(liquidMat.backdrop);
         auto tintVis = comp.CreateSpriteVisual();
         tintVis.RelativeSizeAdjustment({1, 1});
-        tintVis.Brush(comp.CreateColorBrush(dk ? winrt::Windows::UI::ColorHelper::FromArgb(0x70, 0x12, 0x12, 0x14)
-                                               : winrt::Windows::UI::ColorHelper::FromArgb(0x70, 0xF2, 0xF2, 0xF4)));
+        tintVis.Brush(comp.CreateColorBrush(dk ? winrt::Windows::UI::ColorHelper::FromArgb(kPlateA, 0x12, 0x12, 0x12)
+                                               : winrt::Windows::UI::ColorHelper::FromArgb(kPlateA, 0xF2, 0xF2, 0xF2)));
         plate.Children().InsertAtTop(tintVis);
         auto rim = comp.CreateShapeVisual();
         rim.RelativeSizeAdjustment({1, 1});
@@ -2382,6 +2368,19 @@ void ControlCenter::Impl::BuildVisuals() {
         glassTint.a = floorA;
     }
     glassTintBrush = comp.CreateColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(glassTint.a, glassTint.r, glassTint.g, glassTint.b));
+    {
+        // A tile is the plate plus one more coat of tint, solved so the stack (plate grey at Ap, then this coat)
+        // lands on exactly the tile's own tint over the backdrop: the same look and contrast floor as a tile
+        // with a backdrop of its own. backdrop * (1 - Ap) * (1 - a) == backdrop * (1 - At).
+        const float At = glassTint.a / 255.0f, Ap = kPlateA / 255.0f;
+        const float a = std::clamp(1.0f - (1.0f - At) / (1.0f - Ap), 0.10f, 0.95f);
+        const float P = theme::Dark() ? 0x12 : 0xF2;
+        auto coat = [&](uint8_t C) {
+            return static_cast<uint8_t>(std::clamp(std::lround((C * At - P * Ap * (1.0f - a)) / a), 0L, 255L));
+        };
+        tileTintBrush = comp.CreateColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(
+            static_cast<uint8_t>(std::lround(a * 255)), coat(glassTint.r), coat(glassTint.g), coat(glassTint.b)));
+    }
 
     try {
         if (theme::P().noise > 0 && (!noiseBrush || noiseW != static_cast<int>(wPx))) {

@@ -211,13 +211,14 @@ struct Material {
 
     bool liquid = false;  // this material's look: the shell-wide setting, or forced on by its surface
 
-    void Init(wuc::Compositor const& comp, float s, bool force = false, float blur = 0) {
+    // `bezel` false skips the bezel (one effect brush per glass) and keeps only the cheap specular rim.
+    void Init(wuc::Compositor const& comp, float s, bool force = false, float blur = 0, bool bezel = true) {
         Reset();
         scale = s;
         dark = halo::theme::Dark();
         liquid = force || On();
         backdrop = Backdrop(comp, liquid, blur);
-        if (liquid) {
+        if (liquid && bezel) {
             try {
                 bezelSrc = Graded(comp, 1.6f, dark ? 1.22f : 1.08f, dark ? 0.025f : 0.04f, blur);
             } catch (...) {
