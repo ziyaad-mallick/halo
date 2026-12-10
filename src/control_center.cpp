@@ -209,6 +209,9 @@ struct ControlCenter::Impl {
     float height = 0;
     wuc::Desktop::DesktopWindowTarget target{nullptr};
     wuc::ContainerVisual root{nullptr}, pill{nullptr}, islandsLayer{nullptr};
+    wuc::SpriteVisual plate{nullptr};  // Tahoe's backing glass behind the tiles: covers the gaps between them
+    wuc::CompositionRoundedRectangleGeometry plateGeo{nullptr};
+    void SizePlate(float wPx, float hPx);
     wuc::ShapeVisual hv{nullptr};
     wuc::CompositionDrawingSurface surf{nullptr};
     wuc::CompositionSurfaceBrush sharedSurfBrush{nullptr};
@@ -764,7 +767,7 @@ void ControlCenter::Impl::Teardown() {
     sharedSurfBrush = nullptr;
     glassTintBrush = rimGradientBrush = edgeBrush = nullptr;
     surf = nullptr; islandsLayer = nullptr; hv = nullptr; hvGeo = nullptr;
-    hvBrush = nullptr; pill = nullptr; root = nullptr; target = nullptr;
+    hvBrush = nullptr; pill = nullptr; plate = nullptr; plateGeo = nullptr; root = nullptr; target = nullptr;
     items.clear();
     rect = {};
     if (wasOpen && api->onHidden) api->onHidden();
@@ -1592,6 +1595,7 @@ void ControlCenter::Impl::SyncIslands(bool animate, float oldPx) {
     }
     pill.Size({wPx, newPx});
     pill.Offset({pad, TopPx(), 0});
+    SizePlate(wPx, newPx);
 
     std::map<Id, Item const*> active;
     for (auto const& it : items)
@@ -2311,6 +2315,21 @@ wuc::CompositionBrush ControlCenter::Impl::NoiseBrush(int w, int h) {
     return brush;
 }
 
+void ControlCenter::Impl::SizePlate(float wPx, float hPx) {
+    if (!plate) return;
+    const float m = std::round(10.0f * s), rad = (ui::kCcTileRadius + 10.0f) * s;
+    const float pw = wPx + 2 * m, ph = hPx + 2 * m, t = std::max(1.0f, std::round(s));
+    plate.Offset({-m, -m, 0});
+    plate.Size({pw, ph});
+    auto clip = comp.CreateRoundedRectangleGeometry();
+    clip.Size({pw, ph});
+    clip.CornerRadius({rad, rad});
+    plate.Clip(comp.CreateGeometricClip(clip));
+    plateGeo.Offset({t / 2, t / 2});
+    plateGeo.Size({pw - t, ph - t});
+    plateGeo.CornerRadius({rad - t / 2, rad - t / 2});
+}
+
 void ControlCenter::Impl::BuildVisuals() {
     const float wPx = std::ceil(kW * s), hPx = std::ceil(height * s), pad = static_cast<float>(std::lround(motion::kPad * s));
     winrt::check_hresult(comp.as<ICompositorDesktopInterop>()->CreateDesktopWindowTarget(hwnd, TRUE, winrt::put_abi(target)));
@@ -2323,11 +2342,36 @@ void ControlCenter::Impl::BuildVisuals() {
     pill.Offset({pad, TopPx(), 0});
     root.Children().InsertAtTop(pill);
 
+    // Extra blur over DWM's: Tahoe's glass turns what is behind it into colour, never into readable text.
+    liquidMat.Init(comp, s, true, 14.0f * s);  // the Control Center is always liquid glass, like Tahoe's
+
+    // The backing plate: one quiet sheet of the same glass behind every tile, so busy windows do not show
+    // through the gaps (Tahoe's panel look). A lighter tint than the tiles, so they still lift off it.
+    {
+        const bool dk = theme::Dark();
+        plate = comp.CreateSpriteVisual();
+        plate.Brush(liquidMat.backdrop);
+        auto tintVis = comp.CreateSpriteVisual();
+        tintVis.RelativeSizeAdjustment({1, 1});
+        tintVis.Brush(comp.CreateColorBrush(dk ? winrt::Windows::UI::ColorHelper::FromArgb(0x70, 0x12, 0x12, 0x14)
+                                               : winrt::Windows::UI::ColorHelper::FromArgb(0x70, 0xF2, 0xF2, 0xF4)));
+        plate.Children().InsertAtTop(tintVis);
+        auto rim = comp.CreateShapeVisual();
+        rim.RelativeSizeAdjustment({1, 1});
+        plateGeo = comp.CreateRoundedRectangleGeometry();
+        auto sp = comp.CreateSpriteShape(plateGeo);
+        const uint8_t ink = dk ? 0xFF : 0x00;
+        sp.StrokeBrush(comp.CreateColorBrush(winrt::Windows::UI::ColorHelper::FromArgb(dk ? 0x1F : 0x22, ink, ink, ink)));
+        sp.StrokeThickness(std::max(1.0f, std::round(s)));
+        rim.Shapes().Append(sp);
+        plate.Children().InsertAtTop(rim);
+        pill.Children().InsertAtTop(plate);
+        SizePlate(wPx, hPx);
+    }
+
     islandsLayer = comp.CreateContainerVisual();
     islandsLayer.RelativeSizeAdjustment({1, 1});
     pill.Children().InsertAtTop(islandsLayer);
-
-    liquidMat.Init(comp, s, true);  // the Control Center is always liquid glass, like Tahoe's
 
     auto glassTint = theme::Glass(cfg()).tint;
     // Contrast floor: clear glass over a white window would put white text on white. Never let the tint drop

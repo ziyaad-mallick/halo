@@ -59,24 +59,27 @@ inline winrt::Windows::Foundation::IInspectable Matrix(float k, float gain, floa
     return winrt::Windows::Foundation::PropertyValue::CreateSingleArray(m);
 }
 
-// The host backdrop (already blurred by DWM) through a colour matrix.
-inline wuc::CompositionBrush Graded(wuc::Compositor const& comp, float saturation, float gain, float lift) {
+// The host backdrop (already blurred by DWM) through a colour matrix, optionally blurred further by `blur` px
+// (stddev) so busy content behind the glass (text, album grids) melts into colour instead of reading through.
+inline wuc::CompositionBrush Graded(wuc::Compositor const& comp, float saturation, float gain, float lift, float blur = 0) {
     using winrt::Windows::Foundation::PropertyValue;
+    wge::IGraphicsEffectSource src = wuc::CompositionEffectSourceParameter(L"bg");
+    if (blur > 0) src = winrt::make<halo::GaussianBlurEffect>(src, blur);
     auto fx = winrt::make<halo::Effect>(
         CLSID_D2D1ColorMatrix,
         std::vector<winrt::Windows::Foundation::IInspectable>{Matrix(saturation, gain, lift), PropertyValue::CreateUInt32(1),
                                                               PropertyValue::CreateBoolean(true)},
-        std::vector<wge::IGraphicsEffectSource>{wuc::CompositionEffectSourceParameter(L"bg")});
+        std::vector<wge::IGraphicsEffectSource>{src});
     auto brush = comp.CreateEffectFactory(fx).CreateBrush();
     brush.SetSourceParameter(L"bg", comp.CreateHostBackdropBrush());
     return brush;
 }
 
 // The glass's backdrop: plain in every look but liquid, where it is more saturated.
-inline wuc::CompositionBrush Backdrop(wuc::Compositor const& comp, bool liquid = On()) {
+inline wuc::CompositionBrush Backdrop(wuc::Compositor const& comp, bool liquid = On(), float blur = 0) {
     if (!liquid) return comp.CreateHostBackdropBrush();
     try {
-        return Graded(comp, 1.45f, 1.0f, 0.0f);
+        return Graded(comp, 1.45f, 1.0f, 0.0f, blur);
     } catch (...) {
         return comp.CreateHostBackdropBrush();
     }
@@ -208,15 +211,15 @@ struct Material {
 
     bool liquid = false;  // this material's look: the shell-wide setting, or forced on by its surface
 
-    void Init(wuc::Compositor const& comp, float s, bool force = false) {
+    void Init(wuc::Compositor const& comp, float s, bool force = false, float blur = 0) {
         Reset();
         scale = s;
         dark = halo::theme::Dark();
         liquid = force || On();
-        backdrop = Backdrop(comp, liquid);
+        backdrop = Backdrop(comp, liquid, blur);
         if (liquid) {
             try {
-                bezelSrc = Graded(comp, 1.85f, dark ? 1.42f : 1.15f, dark ? 0.045f : 0.06f);
+                bezelSrc = Graded(comp, 1.6f, dark ? 1.22f : 1.08f, dark ? 0.025f : 0.04f, blur);
             } catch (...) {
                 bezelSrc = nullptr;
             }
@@ -234,20 +237,20 @@ struct Material {
             Pair pair;
             const float depth = std::min(14 * scale, std::max(2.0f, maxHalf - 1.0f));
             const float glow = std::min(7 * scale, std::max(2.0f, maxHalf - 1.0f));
-            const float lx = -0.70710678f, ly = -0.70710678f, edge = 1.25f * scale;
+            const float lx = -0.70710678f, ly = -0.70710678f, edge = 1.0f * scale;
             try {
                 pair.bezelMask = RingBrush(comp, gdev, effRad, depth, maxHalf, [&](float d, float, float) {
                     const float t = 1 - d / depth;
-                    return t <= 0 ? 0.0f : 0.85f * t * t;
+                    return t <= 0 ? 0.0f : 0.5f * t * t;
                 });
             } catch (...) {}
             try {
                 pair.specRim = RingBrush(comp, gdev, effRad, glow, maxHalf, [&](float d, float nx, float ny) {
                     const float dot = nx * lx + ny * ly;
-                    const float lit = 0.28f + 0.72f * std::pow(std::max(0.0f, dot), 1.55f) + 0.52f * std::pow(std::max(0.0f, -dot), 1.85f);
+                    const float lit = 0.18f + 0.62f * std::pow(std::max(0.0f, dot), 1.8f) + 0.30f * std::pow(std::max(0.0f, -dot), 2.0f);
                     const float line = d < edge ? 1.0f : std::max(0.0f, 1 - (d - edge));
                     const float g = std::max(0.0f, 1 - d / glow);
-                    return lit * (line * (dark ? 0.68f : 0.92f) + g * g * 0.11f);
+                    return lit * (line * (dark ? 0.40f : 0.62f) + g * g * 0.05f);
                 });
             } catch (...) {}
             it = rings.emplace(key, std::move(pair)).first;
