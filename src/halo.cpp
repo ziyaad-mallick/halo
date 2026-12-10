@@ -1139,7 +1139,7 @@ void Halo::ComputeMetrics() {
     m_metrics.radius = m_scale.f(static_cast<float>(tb.zoomRange));  // the wave's reach (100 = as shipped)
     m_metrics.padding = m_scale.f(10);
     m_metrics.pillHeight = m_metrics.restSize + m_scale.f(2.0f * tb.thickness);  // 50 at the shipped icon size and thickness 11
-    m_metrics.cornerRadius = m_metrics.pillHeight / 2 * tb.roundness / 100.0f;      // 80 % = the shipped 20 px
+    m_metrics.cornerRadius = m_metrics.pillHeight / 2 * tb.roundness / 100.0f;      // 100 % = a capsule (was 80 %)
     // The window reaches the monitor's bottom edge so a hiding dock slides
     // fully off-screen; the dock itself sits a margin above it.
     int margin = m_scale.px(static_cast<float>(halo::settings::Get().taskbar.lift));

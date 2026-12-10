@@ -32,7 +32,7 @@ const std::vector<Key>& Schema() {
         {"taskbar", "running_dots", Type::Bool, "on"},
         {"taskbar", "spacing", Type::Int, "10", 0, 24},      // px between icons
         {"taskbar", "thickness", Type::Int, "11", 4, 24},    // px of glass above and below the icons
-        {"taskbar", "roundness", Type::Int, "80", 0, 100},   // corner radius, % of half the dock's height
+        {"taskbar", "roundness", Type::Int, "100", 0, 100},  // corner radius, % of half the dock's height (100 = a capsule, like the CC's pills)
         {"taskbar", "lift", Type::Int, "6", 0, 40},          // px between the dock and the screen edge
         {"taskbar", "zoom_range", Type::Int, "100", 50, 250},  // how far the hover zoom spreads, %
 

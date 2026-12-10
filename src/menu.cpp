@@ -1,6 +1,7 @@
 #include "menu.h"
 #include "theme.h"
 #include "tokens.h"
+#include "halo_fonts.h"
 
 #include <windows.ui.composition.interop.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -120,7 +121,8 @@ void Menu::Show(std::vector<MenuEntry> entries, int centerX, int pillTop, RECT c
 
     // Measure: the widest label sets the width, within bounds.
     winrt::com_ptr<IDWriteTextFormat> fmt;
-    winrt::check_hresult(m_dwrite->CreateTextFormat(ui::kFontText, nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+    const auto face = fonts::Text(m_dwrite.get(), ui::kFontText, DWRITE_FONT_WEIGHT_NORMAL);
+    winrt::check_hresult(m_dwrite->CreateTextFormat(face.family, face.coll, face.weight,
                                                     DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, ui::kBody * s,
                                                     L"en-us", fmt.put()));
     fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);

@@ -47,6 +47,18 @@ inline IDWriteFontCollection* Collection(IDWriteFactory* base) {
     return coll.get();
 }
 
+// The face for a text format: Halo Inter from the embedded collection (a semibold ask gets Medium, as in the
+// Control Center), or `fallback` from the system fonts when the collection can't load.
+struct Face {
+    wchar_t const* family;
+    IDWriteFontCollection* coll;
+    DWRITE_FONT_WEIGHT weight;
+};
+inline Face Text(IDWriteFactory* f, wchar_t const* fallback, DWRITE_FONT_WEIGHT w) {
+    if (auto* c = Collection(f)) return {kInter, c, w == DWRITE_FONT_WEIGHT_SEMI_BOLD ? DWRITE_FONT_WEIGHT_MEDIUM : w};
+    return {fallback, nullptr, w};
+}
+
 // Segoe Fluent Icons codepoint -> the Material symbol drawn in its place (0 if there is none), so code written
 // against Fluent glyphs draws the filled set unchanged.
 inline wchar_t FromFluent(wchar_t g) {

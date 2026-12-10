@@ -13,6 +13,7 @@
 // Drawn cleanly into a CompositionDrawingSurface using DirectWrite and Direct2D.
 
 #include "theme.h"
+#include "halo_fonts.h"
 #include <windows.h>
 #include <d2d1_1.h>
 #include <dwrite.h>
@@ -302,9 +303,10 @@ private:
         if (m_dwrite) {
             // Use Segoe UI Variable Display if available, fallback to Segoe UI
             float fontSize = 11.5f * m_scale;
+            const auto face = halo::fonts::Text(m_dwrite.get(), L"Segoe UI Variable Display", DWRITE_FONT_WEIGHT_SEMI_BOLD);
             HRESULT hr = m_dwrite->CreateTextFormat(
-                L"Segoe UI Variable Display", nullptr,
-                DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_FONT_STYLE_NORMAL,
+                face.family, face.coll,
+                face.weight, DWRITE_FONT_STYLE_NORMAL,
                 DWRITE_FONT_STRETCH_NORMAL, fontSize, L"en-us", m_format.put());
             if (FAILED(hr)) {
                 m_dwrite->CreateTextFormat(

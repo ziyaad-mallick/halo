@@ -1,6 +1,7 @@
 #include "theme.h"
 #include "previews.h"
 #include "tokens.h"
+#include "halo_fonts.h"
 
 #include <windows.ui.composition.interop.h>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -187,7 +188,8 @@ bool Previews::Show(std::vector<HWND> const& windows, int centerX, int pillTop, 
         try {
             dc->Clear(D2D1::ColorF(0, 0.0f));
             winrt::com_ptr<IDWriteTextFormat> fmt;
-            m_dwrite->CreateTextFormat(ui::kFontText, nullptr, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL,
+            const auto face = fonts::Text(m_dwrite.get(), ui::kFontText, DWRITE_FONT_WEIGHT_NORMAL);
+            m_dwrite->CreateTextFormat(face.family, face.coll, face.weight, DWRITE_FONT_STYLE_NORMAL,
                                        DWRITE_FONT_STRETCH_NORMAL, ui::kCaption * s, L"en-us", fmt.put());
             fmt->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             fmt->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);

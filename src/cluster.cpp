@@ -1,5 +1,6 @@
 #include "theme.h"
 #include "tokens.h"
+#include "halo_fonts.h"
 #include "cluster.h"
 
 #include <algorithm>
@@ -103,8 +104,9 @@ void DockCluster::InitDirectWrite() {
 
     // 13pt tabular figures in Segoe UI Variable Text for clock
     const float timePtSize = 13.0f * (96.0f / 72.0f) * m_scale;
+    const auto timeFace = halo::fonts::Text(m_dwriteFactory.get(), L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_SEMI_BOLD);
     winrt::check_hresult(m_dwriteFactory->CreateTextFormat(
-        L"Segoe UI Variable Text", nullptr, DWRITE_FONT_WEIGHT_SEMI_BOLD,
+        timeFace.family, timeFace.coll, timeFace.weight,
         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, timePtSize,
         L"en-us", m_tfTime.put()));
 
@@ -124,8 +126,9 @@ void DockCluster::InitDirectWrite() {
 
     // 11pt Segoe UI Variable Text for battery percentage
     const float battTextSize = 11.0f * (96.0f / 72.0f) * m_scale;
+    const auto battFace = halo::fonts::Text(m_dwriteFactory.get(), L"Segoe UI Variable Text", DWRITE_FONT_WEIGHT_NORMAL);
     winrt::check_hresult(m_dwriteFactory->CreateTextFormat(
-        L"Segoe UI Variable Text", nullptr, DWRITE_FONT_WEIGHT_NORMAL,
+        battFace.family, battFace.coll, battFace.weight,
         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, battTextSize,
         L"en-us", m_tfBattText.put()));
 }
@@ -389,7 +392,12 @@ DockWidgets::DockWidgets(winrt::Windows::UI::Composition::Compositor const& comp
     winrt::check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                              reinterpret_cast<IUnknown**>(m_dwriteFactory.put())));
     auto make = [&](wchar_t const* family, float size, DWRITE_FONT_WEIGHT weight, winrt::com_ptr<IDWriteTextFormat>& out) {
-        winrt::check_hresult(m_dwriteFactory->CreateTextFormat(family, nullptr, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
+        IDWriteFontCollection* coll = nullptr;
+        if (std::wstring_view(family) == halo::ui::kFontText) {
+            const auto f = halo::fonts::Text(m_dwriteFactory.get(), family, weight);
+            family = f.family; coll = f.coll; weight = f.weight;
+        }
+        winrt::check_hresult(m_dwriteFactory->CreateTextFormat(family, coll, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                                                size * scale, L"en-us", out.put()));
     };
     make(IconFontFamily(m_dwriteFactory.get()), kIcon, DWRITE_FONT_WEIGHT_NORMAL, m_tfGlyph);
