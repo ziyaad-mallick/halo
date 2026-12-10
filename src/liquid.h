@@ -73,8 +73,8 @@ inline wuc::CompositionBrush Graded(wuc::Compositor const& comp, float saturatio
 }
 
 // The glass's backdrop: plain in every look but liquid, where it is more saturated.
-inline wuc::CompositionBrush Backdrop(wuc::Compositor const& comp) {
-    if (!On()) return comp.CreateHostBackdropBrush();
+inline wuc::CompositionBrush Backdrop(wuc::Compositor const& comp, bool liquid = On()) {
+    if (!liquid) return comp.CreateHostBackdropBrush();
     try {
         return Graded(comp, 1.45f, 1.0f, 0.0f);
     } catch (...) {
@@ -206,12 +206,15 @@ struct Material {
     bool dark = true;
     float scale = 1.0f;
 
-    void Init(wuc::Compositor const& comp, float s) {
+    bool liquid = false;  // this material's look: the shell-wide setting, or forced on by its surface
+
+    void Init(wuc::Compositor const& comp, float s, bool force = false) {
         Reset();
         scale = s;
         dark = halo::theme::Dark();
-        backdrop = Backdrop(comp);
-        if (On()) {
+        liquid = force || On();
+        backdrop = Backdrop(comp, liquid);
+        if (liquid) {
             try {
                 bezelSrc = Graded(comp, 1.85f, dark ? 1.42f : 1.15f, dark ? 0.045f : 0.06f);
             } catch (...) {
@@ -222,7 +225,7 @@ struct Material {
 
     wuc::ContainerVisual MakeLayer(wuc::Compositor const& comp, wuc::CompositionGraphicsDevice const& gdev,
                                    float wPx, float hPx, float radPx) {
-        if (!On() || !gdev || wPx < 4 || hPx < 4) return nullptr;
+        if (!liquid || !gdev || wPx < 4 || hPx < 4) return nullptr;
         const float maxHalf = std::min(wPx, hPx) * 0.5f;
         const float effRad = std::clamp(radPx, 1.0f, std::max(1.0f, maxHalf - 1.0f));
         const std::pair<int, int> key{static_cast<int>(std::lround(effRad)), static_cast<int>(std::lround(maxHalf))};

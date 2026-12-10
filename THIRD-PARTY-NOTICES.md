@@ -59,3 +59,17 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+## Inter (embedded in src/cc_fonts.h)
+
+Copyright (c) 2016 The Inter Project Authors (https://github.com/rsms/inter).
+Licensed under the SIL Open Font License, Version 1.1: https://openfontlicense.org/open-font-license-official-text/
+Obtained from Google Fonts; subset by tools/make_cc_fonts.py and renamed "Halo Inter" inside Halo (a Modified
+Version under the OFL; Reserved Font Names are not used).
+
+## Material Symbols Rounded (embedded in src/cc_fonts.h)
+
+Copyright Google LLC. Licensed under the Apache License, Version 2.0: https://www.apache.org/licenses/LICENSE-2.0
+Obtained from Google Fonts (FILL 1, weight 500); subset by tools/make_cc_fonts.py and renamed "Halo Symbols".

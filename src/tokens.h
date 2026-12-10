@@ -51,13 +51,14 @@ constexpr float kFileIcon = 16;   // a file's icon in a row
 constexpr float kAppIcon = 44;    // an app's icon in the grid
 constexpr float kWidgetH = 72;    // a widget card on Start
 
-// Tahoe Control Center: 380 x 550 px (1:1.45 macOS Tahoe ratio; +50% width / +15% height from compact pass).
-constexpr float kCcW = 380;
-constexpr float kCcGap = 12, kCcGapDense = 8;
-constexpr float kCcRow = 64, kCcRowDense = 50;
-constexpr float kCcOrb = 40, kCcOrbDense = 30;
-constexpr float kCcTileRadius = 24, kCcTileRadiusDense = 18;
-constexpr float kCcSliderH = 55, kCcSliderHDense = 44;
+// Tahoe Control Center: one square cell drives the grid (1x1 = circle, 2x1 = capsule, 2x2 = rounded square,
+// sliders = 4x1), as in macOS Tahoe. 4 x 64 + 3 x 10 = 286 wide; home is about 554 tall.
+constexpr float kCcCell = 64, kCcGap = 10, kCcGapDense = 8;
+constexpr float kCcW = 4 * kCcCell + 3 * kCcGap;
+constexpr float kCcRow = kCcCell, kCcRowDense = 50;
+constexpr float kCcOrb = 42, kCcOrbDense = 32;
+constexpr float kCcTileRadius = 26, kCcTileRadiusDense = 20;
+constexpr float kCcSliderH = kCcCell, kCcSliderHDense = 50;
 constexpr float kCcTopH = 36, kCcTopHDense = 30;
 constexpr float kCcSysGap = 8;
 constexpr float kCcTrackH = 6, kCcTrackDragH = 9;

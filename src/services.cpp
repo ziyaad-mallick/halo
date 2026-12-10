@@ -2086,9 +2086,9 @@ winrt::fire_and_forget Media::Init(std::shared_ptr<unsigned> live, unsigned gen)
 }
 
 namespace {
-// Decodes image bytes to a 192x192 premultiplied BGRA square (scaled to cover, centre-cropped).
+// Decodes image bytes to a 96x96 premultiplied BGRA square (scaled to cover, centre-cropped).
 void DecodeArt(std::vector<uint8_t> const& bytes, MediaState& out) {
-    constexpr UINT kSize = 192;
+    constexpr UINT kSize = 96;
     winrt::com_ptr<IWICImagingFactory> f;
     winrt::com_ptr<IWICStream> st;
     winrt::com_ptr<IWICBitmapDecoder> dec;
