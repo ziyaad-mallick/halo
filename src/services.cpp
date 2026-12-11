@@ -1040,7 +1040,10 @@ bool ReadHotspot() {
 static winrt::fire_and_forget HotspotSet(bool on) {
     try {
         co_await winrt::resume_background();  // the tethering manager lookup is a synchronous RPC: not on the caller's thread
-        auto mgr = wno::NetworkOperatorTetheringManager::CreateFromConnectionProfile(wnc::NetworkInformation::GetInternetConnectionProfile());
+        auto profile = wnc::NetworkInformation::GetInternetConnectionProfile();
+        if (!profile) co_return;  // offline since the panel opened
+        auto mgr = wno::NetworkOperatorTetheringManager::CreateFromConnectionProfile(profile);
+        if (!mgr) co_return;
         if (on) co_await mgr.StartTetheringAsync(); else co_await mgr.StopTetheringAsync();
     } catch (...) {}
 }
@@ -2074,7 +2077,7 @@ void Media::Stop() {
 winrt::fire_and_forget Media::Init(std::shared_ptr<unsigned> live, unsigned gen) {
     try {
         auto mgr = co_await Manager::RequestAsync();
-        if (gen != *live) co_return;
+        if (!mgr || gen != *live) co_return;
         HWND h = m_notify;
         UINT e = m_event;
         auto rev = mgr.CurrentSessionChanged(winrt::auto_revoke, [h, e](auto&&, auto&&) { PostMessageW(h, e, 0, 0); });
@@ -2174,7 +2177,7 @@ winrt::fire_and_forget Media::PullAsync() {
             } else if (auto thumb = props.Thumbnail()) {
                 try {
                     auto stream = co_await thumb.OpenReadAsync();
-                    const auto size = static_cast<uint32_t>(stream.Size());
+                    const auto size = stream ? static_cast<uint32_t>(stream.Size()) : 0u;
                     if (size && size < (8u << 20)) {  // a huge or empty thumbnail is not worth loading on the UI thread
                         winrt::Windows::Storage::Streams::DataReader reader(stream);
                         co_await reader.LoadAsync(size);

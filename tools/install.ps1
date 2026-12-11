@@ -14,9 +14,10 @@ $app = Join-Path $env:LOCALAPPDATA 'Halo\app'
 # Rollback first, ledger last: the whole installed app dir is copied to app-backup-<stamp> before anything is replaced,
 # and one row (date | branch | commit | md5 | rollback dir) is appended to INSTALLED.md in the primary checkout after.
 # Run tools/preflight.ps1 before installing a build. -DryRun prints the rollback dir and ledger row and touches nothing.
-$stamp = Get-Date -Format 'yyyyMMdd-HHmm'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $rollback = "app-backup-$stamp"
-$hasGit = Test-Path (Join-Path $repo '.git')
+# Release zip: the folder above this script is wherever the zip was unpacked, never Halo's checkout.
+$hasGit = ($bin -ne $PSScriptRoot) -and (Test-Path (Join-Path $repo '.git')) -and [bool](Get-Command git -ErrorAction SilentlyContinue)
 $ledger = ''
 if ($hasGit) {
     $common = (& git -C $repo rev-parse --path-format=absolute --git-common-dir).Trim()
@@ -49,8 +50,11 @@ if (Get-Process guardian -ErrorAction SilentlyContinue) {
 # The guardian may have just TerminateProcess'd a halo that ignored WM_CLOSE; the
 # image stays locked for a moment after the process is gone.
 $rollbackPath = Join-Path (Split-Path $app) $rollback
-if (Test-Path $rollbackPath) { throw "rollback dir already exists: $rollbackPath" }
-Copy-Item $app $rollbackPath -Recurse
+# First install: nothing to roll back to.
+if (Get-ChildItem $app -File -ErrorAction SilentlyContinue) {
+    if (Test-Path $rollbackPath) { $rollbackPath += "-$PID" }
+    Copy-Item $app $rollbackPath -Recurse
+}
 # One step back: the exe being replaced stays as halo.previous.exe (skipped when that file is what's being installed).
 $installed = Join-Path $app 'halo.exe'
 if ((Test-Path $installed) -and ((Resolve-Path $Halo).Path -ne (Join-Path $app 'halo.previous.exe'))) {
@@ -71,14 +75,18 @@ try {
             }
         }
     }
+    # Downloaded zips mark every file as from the internet; the installed copies should not keep asking.
+    Get-ChildItem $app -Filter *.exe | Unblock-File -ErrorAction SilentlyContinue
     if ($hasGit) { Add-Content -Path $ledger -Value (& $ledgerRow) -Encoding utf8 }
     # Halo Preferences: its Start-menu shortcut, which carries its app ID (skipped if the exe wasn't built).
     if (Test-Path (Join-Path $app 'halo-settings.exe')) {
-        Start-Process (Join-Path $app 'halo-settings.exe') -ArgumentList '--register' -Wait
+        try { Start-Process (Join-Path $app 'halo-settings.exe') -ArgumentList '--register' -Wait }
+        catch { Write-Warning "Halo Preferences shortcut not registered: $($_.Exception.Message)" }
     }
 } finally {
-    Start-Process $running
+    if (Test-Path $running) { Start-Process $running }
 }
 Start-Sleep 3
 Get-Process halo, guardian -ErrorAction SilentlyContinue | Select-Object Name, Id, Path
-Get-Content (Join-Path $env:LOCALAPPDATA 'Halo\guardian.log') -Tail 3
+$log = Join-Path $env:LOCALAPPDATA 'Halo\guardian.log'
+if (Test-Path $log) { Get-Content $log -Tail 3 } else { Write-Warning 'Halo has not written its log yet: if no dock appears, Windows may have blocked guardian.exe (see README, Smart App Control).' }

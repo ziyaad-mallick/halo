@@ -97,6 +97,7 @@ constexpr UINT_PTR kTimerClose = 1, kTimerChord = 2, kTimerClock = 3, kTimerLeav
 constexpr UINT kSettleMs = 240;
 constexpr UINT kLeaveTickMs = 50, kLeaveMs = 200;
 constexpr float kLeaveSlack = 18, kSliderStep = 0.05f;
+constexpr float kPlateMargin = 10;  // how far the backing glass plate reaches past the tiles
 constexpr wchar_t kPanelClass[] = L"HaloControlCenter", kHotClass[] = L"HaloControlCenterTimers";
 
 // Existing ordinals are kept identical for tools/panel_preview.cpp (WifiText=3, BtText=4, OutRow=15, Power=28).
@@ -248,6 +249,9 @@ struct ControlCenter::Impl {
     bool tracking = false, synced = false, settling = false, held = false, needSync = false;
     bool byPointer = false, entered = false;
     ULONGLONG outSince = 0, resizeGraceUntil = 0;
+    // After a page switch shrinks the panel (it is anchored at the bottom), the pointer can be left above it, where the
+    // button it just clicked used to be. Until the pointer re-enters the panel, the old and new rects together count as inside.
+    RECT graceRect{};
     bool powerOpen = false;
     WORD lastMin = 0xFFFF;
     Id drag = Id::None;
@@ -387,6 +391,7 @@ LRESULT ControlCenter::Impl::PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     switch (m) {
         case WM_ERASEBKGND: return 1;
         case WM_DPICHANGED:
+        case WM_DISPLAYCHANGE:
             stale = true;
             if (st == St::Open) Close();
             return 0;
@@ -402,6 +407,7 @@ LRESULT ControlCenter::Impl::PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
             const bool details = outsOpen || expand != Expand::None;
             if (w == VK_ESCAPE) {
                 if (details) Click(Item{Id::Back});
+                else if (powerOpen) Click(Item{Id::Power});
                 else Close();
             } else if (w == VK_TAB) {
                 MoveFocus((GetKeyState(VK_SHIFT) & 0x8000) ? -1 : 1);
@@ -409,7 +415,7 @@ LRESULT ControlCenter::Impl::PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
                 if (focus.id == Id::Bright || focus.id == Id::Vol) NudgeSlider(w == VK_LEFT ? -1 : 1);
                 else MoveFocus(w == VK_LEFT ? -1 : 1);
             } else if (w == VK_UP || w == VK_DOWN) {
-                if (details) ScrollDetails(w == VK_UP ? -1 : 1);
+                if (expand != Expand::None) ScrollDetails(w == VK_UP ? -1 : 1);
                 else MoveFocusDir(w == VK_UP ? -1 : 1);
             } else if ((w == VK_RETURN || w == VK_SPACE) && focus.id != Id::Bright && focus.id != Id::Vol) {
                 for (auto const& it : items)
@@ -432,7 +438,15 @@ LRESULT ControlCenter::Impl::PanelProc(HWND h, UINT m, WPARAM w, LPARAM l) {
         case WM_LBUTTONDOWN:
             if (st != St::Open) return 0;
             // Transparent margin and transparent desktop gaps between islands act as clicking outside.
-            if (x < 0 || y < 0 || x >= kW || y >= height || !HitIsland(x, y)) { Close(); return 0; }
+            if (x < 0 || y < 0 || x >= kW || y >= height || !HitIsland(x, y)) {
+                // The backing plate reaches kPlateMargin past the tiles and fills the gaps between them: a click there
+                // is a near-miss on the panel, not a click outside. So is a click where the panel was before a page switch shrank it.
+                POINT sp{static_cast<short>(LOWORD(l)), static_cast<short>(HIWORD(l))};
+                ClientToScreen(h, &sp);
+                const bool onPlate = x >= -kPlateMargin && y >= -kPlateMargin && x < kW + kPlateMargin && y < height + kPlateMargin;
+                if (!onPlate && !PtInRect(&graceRect, sp)) Close();
+                return 0;
+            }
             if (auto* it = HitAt(x, y); it && it->id != Id::Bright && it->id != Id::Vol && Enabled(*it)) {
                 pressed = *it;
                 PressFeedback(it);
@@ -677,6 +691,7 @@ void ControlCenter::Impl::Close() {
     SetHover(nullptr);
     hover = pressed = {};
     PressFeedback(nullptr);
+    if (drag != Id::None && GetCapture() == hwnd) ReleaseCapture();
     drag = Id::None;
     const float pad = motion::kPad * s;
     motion::Out(comp, pill, {pad, TopPx(), 0}, Travel(), cfg(), Corner());
@@ -697,6 +712,7 @@ void ControlCenter::Impl::Park() {
     pressedIsland = Id::None;
     outSince = 0;
     resizeGraceUntil = 0;
+    graceRect = {};
     tracking = false;
     if (hv) { hv.StopAnimation(L"Opacity"); hv.Opacity(0); }
     if (hvBrush) hvBrush.Color(Col(HoverWash(false)));
@@ -745,6 +761,7 @@ void ControlCenter::Impl::Teardown() {
     pressedIsland = Id::None;
     outSince = 0;
     resizeGraceUntil = 0;
+    graceRect = {};
     sharedSurfBrush = nullptr;
     glassTintBrush = rimGradientBrush = edgeBrush = nullptr;
     surf = nullptr; islandsLayer = nullptr; hv = nullptr; hvGeo = nullptr;
@@ -922,13 +939,18 @@ void ControlCenter::Impl::CheckPointer() {
     if (st != St::Open || !cfg().closeOnLeave || drag != Id::None || (GetAsyncKeyState(VK_LBUTTON) & 0x8000)) return;
     POINT p;
     if (!GetCursorPos(&p)) return;
-    if (PtInRect(&rect, p)) { entered = true; resizeGraceUntil = 0; }
+    if (PtInRect(&rect, p)) { entered = true; resizeGraceUntil = 0; graceRect = {}; }
     if (GetTickCount64() < resizeGraceUntil) { outSince = 0; return; }
     if (!byPointer && !entered) return;
     RECT r = rect;
     const int slack = static_cast<int>(kLeaveSlack * s);
     InflateRect(&r, slack, slack);
     bool in = PtInRect(&r, p);
+    if (!in && !IsRectEmpty(&graceRect)) {
+        RECT g = graceRect;
+        InflateRect(&g, slack, slack);
+        in = PtInRect(&g, p);
+    }
     if (!in && api->siblingHwnd) {
         if (HWND sib = api->siblingHwnd(); sib && IsWindowVisible(sib)) {
             RECT sr;
@@ -1230,6 +1252,7 @@ void ControlCenter::Impl::ScrollDetails(int rows) {
     if (next == offset) return;
     offset = next;
     pressed = hover = {};
+    SetHover(nullptr);
     Render();
 }
 
@@ -1301,10 +1324,10 @@ void ControlCenter::Impl::Layout() {
         const float targetH = std::min(MaxH(), dense ? denseHomeH : kHomeH);
         const float tileH = std::min(MaxH(), std::max(targetH, headH + statusH + shownRows * menuRowH + padB));
         add(Id::DeviceListTile, {x0, 0, x1, tileH}, 0, rad);
-        add(Id::Back, {x0 + 8.0f, 8.0f, 168.0f, headH - 8.0f}, 0, (headH - 16.0f) / 2);
         const float swW = 42.0f, swH = 24.0f, actD = 30.0f;
         const float swRight = x1 - 16.0f, swLeft = swRight - swW;
         const float cyH = headH / 2;
+        add(Id::Back, {x0 + 8.0f, 8.0f, swLeft - 10.0f - actD - 6.0f - actD - 6.0f, headH - 8.0f}, 0, (headH - 16.0f) / 2);
         add(expand == Expand::Wifi ? Id::Wifi : Id::Bluetooth, {swLeft, cyH - swH / 2, swRight, cyH + swH / 2}, 0, swH / 2);
         const float setRight = swLeft - 10.0f, setLeft = setRight - actD;
         add(Id::RadioSettings, {setLeft, cyH - actD / 2, setRight, cyH + actD / 2}, 0, actD / 2);
@@ -1471,6 +1494,10 @@ void ControlCenter::Impl::ApplySize() {
     const float hPx = std::ceil(height * s);
     const bool sizeChanged = (hPx != oldPx);
     if (sizeChanged) {
+        if (st == St::Open) {
+            RECT was = IsRectEmpty(&graceRect) ? rect : graceRect;
+            UnionRect(&graceRect, &was, &rect);
+        }
         rect.top = rect.bottom - static_cast<LONG>(hPx);
         shownPx = hPx;
     }
@@ -1874,7 +1901,8 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
             }
             case Id::MediaTile: {  // Tahoe: a small cover top-left, title and artist under it, the controls along the bottom
                 auto const& ms = Playing();
-                const float pad = 12.0f, artD = 40.0f;
+                const bool denseMedia = (r.bottom - r.top) < 120.0f;
+                const float pad = denseMedia ? 9.0f : 12.0f, artD = denseMedia ? 28.0f : 40.0f;
                 const D2D1_RECT_F artR{r.left + pad, r.top + pad, r.left + pad + artD, r.top + pad + artD};
                 const bool hasArt = ms.has && ms.artSize > 0 && ms.art.size() == static_cast<size_t>(ms.artSize) * ms.artSize;
                 winrt::com_ptr<ID2D1Bitmap> bmp;
@@ -1889,7 +1917,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                     box(artR, 8.0f, kOff);
                     glyph(sym::music, fIcon.get(), artR, kDim);
                 }
-                const float textTop = artR.bottom + 7.0f, titH = 17.0f, subH = 15.0f;
+                const float textTop = artR.bottom + (denseMedia ? 3.0f : 7.0f), titH = denseMedia ? 15.0f : 17.0f, subH = denseMedia ? 13.0f : 15.0f;
                 const D2D1_RECT_F titR{r.left + pad, textTop, r.right - pad, textTop + titH};
                 const D2D1_RECT_F subR{r.left + pad, textTop + titH, r.right - pad, textTop + titH + subH};
                 if (ms.has) {
@@ -1972,7 +2000,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
             }
             case Id::DisplayTile: case Id::SoundTile: {
                 const bool isSound = it.id == Id::SoundTile;
-                const bool denseTile = (r.bottom - r.top) < 50.0f;
+                const bool denseTile = (r.bottom - r.top) < 58.0f;
                 const D2D1_RECT_F lr = denseTile
                     ? D2D1::RectF(r.left + 14.0f, r.top + 6.0f, r.right - 14.0f, r.top + 19.0f)
                     : D2D1::RectF(r.left + 16.0f, r.top + 8.0f, r.right - 16.0f, r.top + 22.0f);
@@ -2101,6 +2129,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                     const float cD = 26.0f;
                     const D2D1_RECT_F cR{r.left + 6.0f, cy - cD / 2, r.left + 6.0f + cD, cy + cD / 2};
                     box(cR, cD / 2, n.connected ? kAccent : kOff);
+                if (!n.connected) theme::TileEdge(dc, D2D1::RoundedRect(cR, cD / 2, cD / 2), hair);
                     const wchar_t sg = n.bars <= 1 ? sym::wifi1 : n.bars == 2 ? sym::wifi2 : n.bars == 3 ? sym::wifi3 : sym::wifi;
                     glyph(sg, fIconS.get(), cR, n.connected ? kOnAccent : kText);
                     const float rightPad = n.pending ? 82.0f : (!n.connected && n.secure) ? 28.0f : 10.0f;
@@ -2112,6 +2141,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
                     const float cD = 26.0f;
                     const D2D1_RECT_F cR{r.left + 6.0f, cy - cD / 2, r.left + 6.0f + cD, cy + cD / 2};
                     box(cR, cD / 2, d.connected ? kAccent : kOff);
+                if (!d.connected) theme::TileEdge(dc, D2D1::RoundedRect(cR, cD / 2, cD / 2), hair);
                     glyph(d.audio ? sym::headphones : sym::bluetooth, fIconS.get(), cR, d.connected ? kOnAccent : kText);
                     const wchar_t* stStr = d.pending ? L"Connecting…" : d.connected ? (d.audio && !d.audioDefault ? L"Switch to" : L"Connected") : L"";
                     txt(d.name, d.connected ? fLabel.get() : fRow.get(), {cR.right + 10.0f, r.top, stStr[0] ? r.right - 84.0f : r.right - 10.0f, r.bottom}, d.connected ? kText : kDim);
@@ -2131,6 +2161,7 @@ void ControlCenter::Impl::Paint(ID2D1DeviceContext* dc, float tx, float ty, Item
             }
             case Id::PowSleep: case Id::PowRestart: case Id::PowShut:
                 box(r, it.rad, kOff);
+                theme::TileEdge(dc, D2D1::RoundedRect(r, it.rad, it.rad), hair);
                 txt(it.id == Id::PowSleep ? L"Sleep" : it.id == Id::PowRestart ? L"Restart" : L"Shut down", fBtn.get(), r, kText);
                 break;
             default: break;
@@ -2263,7 +2294,7 @@ void ControlCenter::Impl::BuildFonts() {
     mk(fDate, textFace, R, ui::kCaption, L, N);
     mk(fBtn, textFace, SB, 13.0f, C, M);
     mk(fLabel, textFace, SB, 12.5f, L, M);
-    mk(fRow, textFace, R, 13.0f, L, M);
+    mk(fRow, textFace, R, 12.5f, L, M);  // same size as fLabel, so a row does not change size when it becomes the connected one
     mk(fMenuTitle, textFace, SB, 14.5f, L, M);
 }
 
@@ -2271,6 +2302,7 @@ wuc::CompositionBrush ControlCenter::Impl::NoiseBrush(int w, int h) {
     auto surface = gdev.CreateDrawingSurface({static_cast<float>(w), static_cast<float>(h)},
                                              winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
                                              winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+    if (!surface) throw winrt::hresult_error(E_POINTER, L"empty drawing surface");  // after resume: .as<>() on null is an AV
     auto interop = surface.as<ICompositionDrawingSurfaceInterop>();
     winrt::com_ptr<ID2D1DeviceContext> dc;
     POINT off{};
@@ -2300,7 +2332,7 @@ wuc::CompositionBrush ControlCenter::Impl::NoiseBrush(int w, int h) {
 
 void ControlCenter::Impl::SizePlate(float wPx, float hPx) {
     if (!plate) return;
-    const float m = std::round(10.0f * s), rad = (ui::kCcTileRadius + 10.0f) * s;
+    const float m = std::round(kPlateMargin * s), rad = (ui::kCcTileRadius + kPlateMargin) * s;
     const float pw = wPx + 2 * m, ph = hPx + 2 * m, t = std::max(1.0f, std::round(s));
     plate.Offset({-m, -m, 0});
     plate.Size({pw, ph});
@@ -2402,6 +2434,7 @@ void ControlCenter::Impl::BuildVisuals() {
 
     surf = gdev.CreateDrawingSurface({wPx, MaxPx()}, winrt::Windows::Graphics::DirectX::DirectXPixelFormat::B8G8R8A8UIntNormalized,
                                      winrt::Windows::Graphics::DirectX::DirectXAlphaMode::Premultiplied);
+    if (!surf) throw winrt::hresult_error(E_POINTER, L"empty drawing surface");
     sharedSurfBrush = comp.CreateSurfaceBrush(surf);
     sharedSurfBrush.Stretch(wuc::CompositionStretch::None);
     sharedSurfBrush.HorizontalAlignmentRatio(0);
@@ -2445,7 +2478,11 @@ ControlCenter::~ControlCenter() {
 
 void ControlCenter::OnSettingsChanged() {
     m->stale = true;
-    if (m->st == Impl::St::Open) m->Close();
+    if (m->st == Impl::St::Open) {
+        const bool byPointer = m->byPointer;
+        m->Teardown();
+        m->Open(byPointer);
+    }
     else if (m->st == Impl::St::Closed && m->hwnd) m->Teardown();
 }
 void ControlCenter::Toggle() { IsOpen() ? Close() : Open(); }

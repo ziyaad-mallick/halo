@@ -483,7 +483,7 @@ bool Halo::Create(HINSTANCE inst) {
                 host.glass = Guarded("menu.glass", [this](int noiseHeight, float radius) { return BuildPill(noiseHeight, radius); });
                 host.opened = Guarded("menu.opened", [] { halo::winkey::WatchEscape(true); });  // the hook posts Esc to us
                 host.closed = Guarded("menu.closed", [this] {
-                    if (!(m_launcher && m_launcher->IsOpen())) halo::winkey::WatchEscape(false);
+                    halo::winkey::WatchEscape(false);  // Start handles its own Esc; left on, every Esc in Start would close it
                     if (!m_trackingMouse) PointerLeave();  // the dock may auto-hide again
                 });
                 m_menu = std::make_unique<halo::Menu>(inst, m_comp, m_gdev, std::move(host));

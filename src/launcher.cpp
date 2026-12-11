@@ -442,6 +442,8 @@ void OpenQuietly(std::wstring const& target) {
 IReference<float3> Ref3(float3 v) { return v; }  // spring animations take IReference<float3>
 
 
+halo::liquid::Material g_startGlass;  // classic Start's glass: the Control Center's material (one panel, one window)
+
 }  // namespace
 
 Launcher::Launcher(HINSTANCE inst, wuc::Compositor const& comp, wuc::CompositionGraphicsDevice const& gdev,
@@ -466,6 +468,7 @@ Launcher::~Launcher() {
     }
     if (m_dim) DestroyWindow(m_dim);
     if (m_hwnd) DestroyWindow(m_hwnd);
+    g_startGlass.Reset();  // its brushes must go before the compositor, not at static destruction
 }
 
 // [start] dim_desktop: a click-through black sheet over the monitor, under the panel (which Place() raises above it).
@@ -841,9 +844,6 @@ wuc::CompositionBrush Launcher::FileBrush(std::wstring const& path, float logica
     } catch (...) { return nullptr; }
 }
 
-namespace {
-halo::liquid::Material g_startGlass;  // classic Start's glass: the Control Center's material (one panel, one window)
-}  // namespace
 
 // The Control Center's glass for classic Start: the backdrop blurred past DWM's (so windows behind melt into colour),
 // the same tint with the same contrast floor, and the soft specular rim; no bezel. Null if the effect can't be made.
@@ -1046,7 +1046,7 @@ void Launcher::Build() {
         // What did not fit is not shown: the recent apps past their rows, then pinned ones, then files.
         m_showApps = m_showApps && plan.recentRows > 0;
         const int keepPinned = std::min(pinned, plan.pinRows * appCols), keepRecent = std::min(recent, plan.recentRows * appCols);
-        m_apps.erase(m_apps.begin() + keepPinned + keepRecent, m_apps.end());
+        m_apps.erase(m_apps.begin() + pinned + keepRecent, m_apps.end());  // recent tail first, while the pinned block is whole
         m_apps.erase(m_apps.begin() + keepPinned, m_apps.begin() + pinned);
         m_pinnedCount = static_cast<size_t>(keepPinned);
         if (m_files.size() > static_cast<size_t>(plan.fileRows * 2)) m_files.resize(plan.fileRows * 2);
